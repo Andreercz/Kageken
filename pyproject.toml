@@ -1,0 +1,31 @@
+[project]
+name = "kageken"
+version = "0.1.0"
+description = "Kageken - 2D arcade fighting game with a shadow AI that learns from players"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = [
+    # pygame imports the deprecated pkg_resources module - not our code
+    "ignore::DeprecationWarning:pkg_resources.*",
+    "ignore:pkg_resources is deprecated:UserWarning",
+    "ignore::DeprecationWarning:pygame.*",
+]
+
+[tool.ruff]
+line-length = 99
+target-version = "py311"
+
+[tool.ruff.lint]
+# pycodestyle (PEP 8), pyflakes, naming, import order, pyupgrade, bugbear
+select = ["E", "W", "F", "N", "I", "UP", "B"]
+ignore = [
+    "UP042",  # keep (str, Enum): readable and works the same
+    "B027",   # empty hook methods in base classes are intentional (optional overrides)
+]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+check_untyped_defs = true
