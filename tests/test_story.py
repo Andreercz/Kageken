@@ -15,6 +15,7 @@ from src.game.wave_fight import WaveFightScene, WaveResult
 from src.story import progress as progress_module
 from src.story.levels import LEVELS, build_waves, get_level, parse_waves, scale_enemy
 from src.story.progress import LEVEL_COUNT, StoryProgress
+from src.story.stars import STAR_RULES, StarRules, calculate_stars, criteria, time_limit
 
 
 # --- levels -----------------------------------------------------------------------------
@@ -217,3 +218,65 @@ def test_losing_offers_retry(app: Game) -> None:
     result.draw(app.screen)
     key(result, pygame.K_RETURN)
     assert isinstance(app.scene, WaveFightScene)
+
+
+# --- stars ------------------------------------------------------------------------------
+
+
+def result(won: bool = True, hp: float = 0.8, time: float = 10.0) -> WaveResult:
+    return WaveResult(won, hp, time, 2)
+
+
+def test_lost_level_gives_no_stars() -> None:
+    assert calculate_stars(get_level(1), result(won=False, hp=0.0)) == 0
+
+
+def test_one_star_for_clearing_with_little_health() -> None:
+    assert calculate_stars(get_level(1), result(hp=0.3)) == 1
+    assert calculate_stars(get_level(1), result(hp=0.5)) == 1     # needs MORE than 50 %
+
+
+def test_two_stars_for_health_but_too_slow() -> None:
+    level = get_level(1)
+    assert calculate_stars(level, result(hp=0.51, time=time_limit(level) + 1)) == 2
+
+
+def test_three_stars_for_health_and_speed() -> None:
+    level = get_level(1)
+    assert calculate_stars(level, result(hp=0.9, time=time_limit(level) - 1)) == 3
+
+
+def test_speed_alone_is_not_enough_for_three_stars() -> None:
+    level = get_level(1)
+    assert calculate_stars(level, result(hp=0.2, time=1.0)) == 1
+
+
+def test_time_limit_grows_with_enemies_and_is_configurable() -> None:
+    assert time_limit(get_level(30)) > time_limit(get_level(1))
+    assert time_limit(get_level(1)) % 5 == 0
+    strict = StarRules(hp_threshold=0.9)
+    assert calculate_stars(get_level(1), result(hp=0.8), strict) == 1
+    assert STAR_RULES.hp_threshold == 0.5
+
+
+def test_criteria_texts_for_the_result_screen() -> None:
+    lines = criteria(get_level(1), result(hp=0.6, time=999))
+    assert [c.achieved for c in lines] == [True, True, False]
+    assert "50 %" in lines[1].text
+
+
+def test_result_screen_stores_best_stars(app: Game) -> None:
+    from src.story.story_scenes import LevelResultScene, play_level
+
+    level = get_level(1)
+    play_level(app, level, KAGE)
+    app.scene.on_finish(result(hp=0.9, time=1.0))
+    screen = app.scene
+    assert isinstance(screen, LevelResultScene) and screen.stars == 3
+    for _ in range(90):
+        screen.update(1 / 60)
+    screen.draw(app.screen)
+    assert app.story.stars_for(1) == 3
+    play_level(app, level, KAGE)
+    app.scene.on_finish(result(hp=0.2))
+    assert app.scene.stars == 1 and app.story.stars_for(1) == 3   # best result kept

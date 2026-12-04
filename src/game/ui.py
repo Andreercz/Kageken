@@ -209,6 +209,33 @@ def round_portrait(stats: CharacterStats, diameter: int) -> pygame.Surface:
     return image
 
 
+def star_points(center: tuple[float, float], radius: float,
+                inner: float = 0.45) -> list[tuple[float, float]]:
+    """Corner points of a five-pointed star (tip pointing up)."""
+    cx, cy = center
+    points = []
+    for i in range(10):
+        r = radius if i % 2 == 0 else radius * inner
+        angle = -math.pi / 2 + i * math.pi / 5
+        points.append((cx + math.cos(angle) * r, cy + math.sin(angle) * r))
+    return points
+
+
+STAR_ON = (255, 206, 64)
+STAR_OFF = (70, 62, 86)
+
+
+def draw_star(surface: pygame.Surface, center: tuple[float, float], radius: float,
+              filled: bool = True) -> None:
+    """A gold star (or an empty grey slot) with a dark outline."""
+    gfx.polygon(surface, INK, star_points(center, radius + 2.5, 0.47))
+    gfx.polygon(surface, STAR_ON if filled else STAR_OFF, star_points(center, radius))
+    if filled:
+        cx, cy = center
+        gfx.polygon(surface, (255, 240, 170),
+                    star_points((cx - radius * 0.12, cy - radius * 0.12), radius * 0.42))
+
+
 def draw_medallion(surface: pygame.Surface, stats: CharacterStats, center: tuple[float, float],
                    radius: float, ring: tuple[int, int, int], glow: float = 0.0) -> None:
     """Portrait in a round frame with a coloured ring."""

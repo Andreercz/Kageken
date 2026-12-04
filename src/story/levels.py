@@ -49,6 +49,7 @@ class LevelDef:
     dmg: float
     ai: Difficulty
     attackers: int
+    bosses: tuple[str, ...] = ()     # ids from src/story/bosses.py (last wave)
 
     @property
     def arena(self) -> int:
@@ -62,6 +63,10 @@ class LevelDef:
     @property
     def wave_count(self) -> int:
         return len(self.waves)
+
+    @property
+    def boss_count(self) -> int:
+        return len(self.bosses)
 
 
 #               name                     waves                          hp    dmg  ai att

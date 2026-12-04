@@ -20,10 +20,12 @@ from src.game.ui import (
     TEXT,
     draw_key_hints,
     draw_panel,
+    draw_star,
     draw_text,
 )
 from src.game.wave_fight import WaveFightScene, WaveResult
 from src.story.levels import LEVELS, LevelDef, build_waves, get_level
+from src.story.stars import Criterion, calculate_stars, criteria, time_limit
 
 if TYPE_CHECKING:
     from src.game.game import Game
@@ -64,16 +66,19 @@ def play_level(app: Game, level: LevelDef, stats: CharacterStats) -> None:
     app.set_arena(level.arena, remember=False)
 
     def finished(result: WaveResult) -> None:
+        previous_best = app.story.stars_for(level.number)
+        stars = calculate_stars(level, result)
         unlocked = False
         if result.won:
-            unlocked = app.story.record_win(level.number)
+            unlocked = app.story.record_win(level.number, stars)
             app.story.save()
-        app.change_scene(LevelResultScene(app, level, stats, result, unlocked))
+        app.change_scene(LevelResultScene(app, level, stats, result, unlocked,
+                                          previous_best=previous_best))
 
     app.change_scene(WaveFightScene(
         app, stats, build_waves(level), title=f"Level {level.number} - {level.name}",
         on_finish=finished, on_quit=lambda: open_story(app, level.number),
-        max_attackers=level.attackers))
+        max_attackers=level.attackers, time_goal=time_limit(level)))
 
 
 # ----------------------------------------------------------------- level select
@@ -131,6 +136,10 @@ class LevelSelectScene(Scene):
         p = self.progress
         draw_text(surface, f"Geschafft: {p.cleared_count} / {len(LEVELS)}", fonts.normal, TEXT,
                   outline=1, topleft=(GRID_LEFT, 70))
+        right = settings.SCREEN_WIDTH - GRID_LEFT
+        total = f"{p.total_stars} / {3 * len(LEVELS)}"
+        label = draw_text(surface, total, fonts.menu, GOLD, outline=1.5, topright=(right, 64))
+        draw_star(surface, (label.left - 18, label.centery), 12)
         for i, level in enumerate(LEVELS):
             self._draw_tile(surface, level, i == self.cursor)
         self._draw_info(surface)
@@ -174,8 +183,10 @@ class LevelSelectScene(Scene):
         draw_text(surface, str(level.number), fonts.medium, GOLD if cleared else TEXT,
                   outline=2, center=(rect.centerx, rect.centery - 6))
         if cleared:
-            draw_text(surface, "GESCHAFFT", fonts.tiny, GOLD, midbottom=(rect.centerx,
-                                                                         rect.bottom - 4))
+            earned = self.progress.stars_for(level.number)
+            for k in range(3):
+                draw_star(surface, (rect.centerx + (k - 1) * 19, rect.bottom - 12), 7.5,
+                          filled=k < earned)
         elif level.number == self.progress.unlocked:
             draw_text(surface, "NEU", fonts.tiny, PLAYER_COLORS[0],
                       midbottom=(rect.centerx, rect.bottom - 4))
@@ -204,6 +215,12 @@ class LevelSelectScene(Scene):
                   topright=(right, box.top + 14))
         draw_text(surface, f"KI: {DIFFICULTY_TEXT.get(level.ai.value, level.ai.value)}",
                   fonts.small, MUTED, topright=(right, box.top + 50))
+        limit_m, limit_s = divmod(int(time_limit(level)), 60)
+        draw_text(surface, f"3 Sterne: > 50 % Leben und unter {limit_m}:{limit_s:02d}",
+                  fonts.tiny, MUTED, topleft=(box.left + 20, box.top + 96))
+        best = self.progress.stars_for(level.number)
+        for k in range(3):
+            draw_star(surface, (right - 62 + k * 26, box.top + 92), 10, filled=k < best)
 
     def _draw_confirm(self, surface: pygame.Surface) -> None:
         fonts = self.app.fonts
@@ -233,16 +250,24 @@ def draw_padlock(surface: pygame.Surface, x: float, y: float, scale: float) -> N
 
 
 # ----------------------------------------------------------------- level result
+STAR_DELAY = 0.35        # seconds between the stars popping in
+CHECK = (110, 220, 130)
+CROSS = (200, 80, 96)
+
+
 class LevelResultScene(Scene):
-    """Shown after a level: victory (next level) or defeat (retry)."""
+    """Shown after a level: stars, star criteria and what to do next."""
 
     def __init__(self, app: Game, level: LevelDef, stats: CharacterStats,
-                 result: WaveResult, unlocked: bool) -> None:
+                 result: WaveResult, unlocked: bool, previous_best: int = 0) -> None:
         super().__init__(app)
         self.level = level
         self.stats = stats
         self.result = result
         self.unlocked = unlocked
+        self.criteria: list[Criterion] = criteria(level, result)
+        self.stars = sum(c.achieved for c in self.criteria)
+        self.new_best = result.won and self.stars > previous_best and previous_best > 0
         self.time = 0.0
         options: list[MenuOption] = []
         if result.won and level.number < len(LEVELS):
@@ -270,33 +295,73 @@ class LevelResultScene(Scene):
     def update(self, dt: float) -> None:
         self.time += dt
 
+    # ------------------------------------------------------------------ draw
     def draw(self, surface: pygame.Surface) -> None:
         fonts = self.app.fonts
         self.app.stage.draw(surface, dim=170)
         cx = settings.SCREEN_WIDTH // 2
         won = self.result.won
-        panel = pygame.Rect(0, 0, 520, 420)
-        panel.center = (cx, 262)
+        panel = pygame.Rect(0, 0, 540, 476)
+        panel.center = (cx, 260)
         draw_panel(surface, panel, accent=GOLD if won else PLAYER_COLORS[0])
+        top = panel.top
         draw_text(surface, f"LEVEL {self.level.number} - {self.level.name}", fonts.small,
-                  MUTED, midtop=(cx, panel.top + 16))
+                  MUTED, midtop=(cx, top + 12))
         title = "GESCHAFFT!" if won else "NIEDERLAGE"
         draw_text(surface, title, fonts.large, GOLD if won else PLAYER_COLORS[0],
-                  outline=2.5, midtop=(cx, panel.top + 40))
+                  outline=2.5, midtop=(cx, top + 30))
+        self._draw_stars(surface, (cx, top + 132))
+        for i, criterion in enumerate(self.criteria):
+            self._draw_criterion(surface, criterion, panel.left + 120, top + 182 + i * 26)
         minutes, seconds = divmod(int(self.result.time), 60)
-        lines = [f"Zeit: {minutes}:{seconds:02d}",
-                 f"Besiegte Gegner: {self.result.defeated} / {self.level.enemy_count}"]
-        if won:
-            lines.insert(0, f"Restleben: {round(self.result.hp_ratio * 100)} %")
-        for i, line in enumerate(lines):
-            draw_text(surface, line, fonts.normal, TEXT, midtop=(cx, panel.top + 120 + i * 28))
+        hp = round(self.result.hp_ratio * 100)
+        summary = (f"Leben {hp} %   ·   Zeit {minutes}:{seconds:02d}"
+                   f"   ·   Gegner {self.result.defeated} / {self.level.enemy_count}")
+        draw_text(surface, summary, fonts.small, MUTED, midtop=(cx, top + 264))
+        message = ""
         if self.unlocked:
-            draw_text(surface, f"Level {self.level.number + 1} freigeschaltet!", fonts.menu,
-                      GOLD, outline=1.5, midtop=(cx, panel.top + 212))
+            message = f"Level {self.level.number + 1} freigeschaltet!"
         elif won and self.level.number == len(LEVELS):
-            draw_text(surface, "Die Story ist geschafft!", fonts.menu, GOLD, outline=1.5,
-                      midtop=(cx, panel.top + 212))
-        self.menu.draw(surface, fonts.medium, panel.top + 262, spacing=38, x=cx)
+            message = "Die Story ist geschafft!"
+        elif self.new_best:
+            message = "Neue Bestleistung!"
+        if message:
+            draw_text(surface, message, fonts.menu, GOLD, outline=1.5,
+                      midtop=(cx, top + 288))
+        self.menu.draw(surface, fonts.medium, top + 326, spacing=33, x=cx)
         draw_key_hints(surface, fonts.small, [("Pfeile", "Auswählen"), ("Enter", "Bestätigen"),
                                               ("Esc", "Levelauswahl")],
                        settings.SCREEN_HEIGHT - 30)
+
+    def _draw_stars(self, surface: pygame.Surface, center: tuple[float, float]) -> None:
+        cx, cy = center
+        for k in range(3):
+            x = cx + (k - 1) * 82
+            y = cy - (10 if k == 1 else 0)
+            appear = self.time - 0.3 - k * STAR_DELAY
+            earned = k < self.stars
+            if not earned or appear <= 0:
+                draw_star(surface, (x, y), 30, filled=False)
+                continue
+            pop = min(1.0, appear / 0.25)
+            scale = 1 + 0.45 * math.sin(pop * math.pi)        # grows and settles
+            if appear < 0.5:
+                from src.game.graphics.effects import glow
+
+                glow(surface, (x, y), 70, (255, 210, 90), int(200 * (1 - appear / 0.5)))
+            draw_star(surface, (x, y), 30 * scale, filled=True)
+
+    def _draw_criterion(self, surface: pygame.Surface, criterion: Criterion,
+                        x: float, y: float) -> None:
+        fonts = self.app.fonts
+        color = CHECK if criterion.achieved else CROSS
+        gfx.circle(surface, INK, (x, y + 10), 10)
+        gfx.circle(surface, color, (x, y + 10), 8)
+        if criterion.achieved:
+            gfx.lines(surface, INK, False, [(x - 4, y + 10), (x - 1, y + 13), (x + 4, y + 6)],
+                      2.5)
+        else:
+            gfx.line(surface, INK, (x - 3.5, y + 6.5), (x + 3.5, y + 13.5), 2.5)
+            gfx.line(surface, INK, (x + 3.5, y + 6.5), (x - 3.5, y + 13.5), 2.5)
+        draw_text(surface, criterion.text, fonts.normal,
+                  TEXT if criterion.achieved else MUTED, midleft=(x + 20, y + 10))

@@ -85,7 +85,7 @@ class WaveFightScene(Scene):
     def __init__(self, app: Game, player_stats: object, waves: Sequence[Sequence[EnemySpec]],
                  *, title: str = "", on_finish: Callable[[WaveResult], None] | None = None,
                  on_quit: Callable[[], None] | None = None, max_attackers: int = 2,
-                 rng: random.Random | None = None) -> None:
+                 time_goal: float | None = None, rng: random.Random | None = None) -> None:
         super().__init__(app)
         from src.game.characters import CharacterStats
 
@@ -96,6 +96,7 @@ class WaveFightScene(Scene):
         self.on_finish = on_finish
         self.on_quit = on_quit or app.go_to_main_menu
         self.max_attackers = max_attackers
+        self.time_goal = time_goal          # seconds for the third star (shown in the HUD)
         self.rng = rng or random.Random()
         self.pause_menu = OptionList([
             MenuOption("Fortsetzen", self.resume),
@@ -329,11 +330,18 @@ class WaveFightScene(Scene):
             draw_text(surface, f"Gegner übrig: {max(0, left)}", fonts.small, MUTED,
                       outline=1, topright=(right, 50))
         minutes, seconds = divmod(int(self.elapsed), 60)
-        draw_text(surface, f"{minutes}:{seconds:02d}", fonts.menu, GOLD, outline=1.5,
-                  midtop=(settings.SCREEN_WIDTH // 2, 14))
+        in_time = self.time_goal is None or self.elapsed < self.time_goal
+        draw_text(surface, f"{minutes}:{seconds:02d}", fonts.menu, GOLD if in_time else MUTED,
+                  outline=1.5, midtop=(settings.SCREEN_WIDTH // 2, 14))
+        right = settings.SCREEN_WIDTH - 24
         if self.title:
-            draw_text(surface, self.title.upper(), fonts.tiny, MUTED,
-                      midtop=(settings.SCREEN_WIDTH // 2, 46))
+            draw_text(surface, self.title.upper(), fonts.tiny, MUTED, outline=1,
+                      topright=(right, 74))
+        if self.time_goal is not None:
+            goal_m, goal_s = divmod(int(self.time_goal), 60)
+            text = f"3 Sterne: unter {goal_m}:{goal_s:02d}" if in_time else "Zeitziel verpasst"
+            draw_text(surface, text, fonts.tiny, GOLD if in_time else (150, 120, 130),
+                      outline=1, topright=(right, 90))
         draw_text(surface, "ESC Pause   ·   F11 Vollbild", fonts.tiny, (130, 120, 150),
                   bottomleft=(12, settings.SCREEN_HEIGHT - 8))
 
