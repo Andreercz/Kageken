@@ -70,7 +70,18 @@ class FightScene(Scene):
         on_exit: Callable[[], None] | None = None,
         p2_label: str = "",
         logger: DataLogger | None = None,
+        on_match_end: Callable[[FightScene], None] | None = None,
+        exit_label: str | None = None,
     ) -> None:
+        """Create a match.
+
+        Args:
+            on_exit: Called when the player leaves (pause menu / result screen).
+            on_match_end: If set, called with this scene when the match is
+                decided, instead of showing the normal result screen
+                (tournament and story use it).
+            exit_label: Text of the "leave" entry in the pause menu.
+        """
         super().__init__(app)
         self.player1 = Fighter(char1, x=settings.SCREEN_WIDTH * 0.3, facing=1)
         self.player2 = Fighter(char2, x=settings.SCREEN_WIDTH * 0.7, facing=-1)
@@ -83,7 +94,8 @@ class FightScene(Scene):
         controller1.bind(self.player1, self.player2, self)
         controller2.bind(self.player2, self.player1, self)
         self.on_exit = on_exit or app.quit
-        self.exit_label = "Hauptmenü" if on_exit else "Beenden"
+        self.exit_label = exit_label or ("Hauptmenü" if on_exit else "Beenden")
+        self.on_match_end = on_match_end
         self.rounds = RoundManager(rounds_to_win=2, round_time=60.0)
         self.health_bars = [
             HealthBar(self.player1, "left"),
@@ -225,6 +237,9 @@ class FightScene(Scene):
             )
 
     def _show_result(self) -> None:
+        if self.on_match_end is not None:
+            self.on_match_end(self)
+            return
         from src.game.result_scene import ResultScene  # avoid import cycle
 
         self.app.change_scene(ResultScene(self.app, self))

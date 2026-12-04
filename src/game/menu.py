@@ -270,6 +270,7 @@ class MainMenuScene(MenuScene):
     DESCRIPTIONS = {
         "Spieler vs Spieler": "Zwei Spieler an einer Tastatur - Best of 3.",
         "Spieler vs KI": "Kämpfe gegen die Schatten-KI in drei Schwierigkeitsstufen.",
+        "Turnier": "16 Kämpfer, K.-o.-System - hol dir den Pokal!",
         "Einstellungen": "Steuerung anpassen, Vollbild, KI-Training.",
         "Beenden": "Bis zum nächsten Kampf!",
     }
@@ -281,6 +282,7 @@ class MainMenuScene(MenuScene):
         super().__init__(app, [
             MenuOption("Spieler vs Spieler", self._start_pvp),
             MenuOption("Spieler vs KI", self._start_pvai),
+            MenuOption("Turnier", self._start_tournament),
             MenuOption("Einstellungen", self._show_settings),
             MenuOption("Beenden", app.quit),
         ])
@@ -303,6 +305,11 @@ class MainMenuScene(MenuScene):
         from src.game.character_select import CharacterSelectScene
 
         self.app.change_scene(CharacterSelectScene(self.app, GameMode.PVP))
+
+    def _start_tournament(self) -> None:
+        from src.modes.tournament_scenes import start_tournament
+
+        start_tournament(self.app)
 
     def _start_pvai(self) -> None:
         self.app.change_scene(DifficultyScene(self.app))

@@ -19,8 +19,6 @@ from typing import TYPE_CHECKING, Any
 import pygame
 
 from src.ai.data_logger import DataLogger
-from src.ai.model_policy import load_policy
-from src.controllers.ai_controller import AIController, Policy, RuleBasedPolicy
 from src.controllers.base import Controller
 from src.controllers.keyboard_controller import (
     KeyboardController,
@@ -32,8 +30,9 @@ from src.game.fighter import Fighter
 from src.game.graphics.fighter_renderer import render_portrait
 from src.game.graphics.showcase import Showcase
 from src.game.menu import BACK_KEYS, CONFIRM_KEYS
+from src.game.opponents import cpu_controller
 from src.game.scene import Scene
-from src.game.settings import AIMode, Difficulty, GameMode
+from src.game.settings import Difficulty, GameMode
 from src.game.ui import (
     GOLD,
     INK,
@@ -250,14 +249,7 @@ class CharacterSelectScene(Scene):
             self.app.set_arena(arena)
         controller2: Controller
         if self.mode == GameMode.PVAI:
-            policy: Policy
-            if self.app.options.ai_mode == AIMode.RULES:
-                policy, description = RuleBasedPolicy(), "Regel-KI (im Menü gewählt)"
-            else:
-                policy, description = load_policy()
-            print(f"[Kageken] Gegner: {description}")
-            controller2 = AIController(self.difficulty, policy=policy)
-            kind = "Schatten-KI" if policy.name == "model" else "Regel-KI"
+            controller2, kind = cpu_controller(self.app.options, self.difficulty)
             label = f"CPU - {self.difficulty.label} - {kind}"
         else:
             controller2 = KeyboardController(self.app.key_bindings()[1])
