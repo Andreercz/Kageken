@@ -10,8 +10,8 @@ Every level is one row in :data:`LEVEL_TABLE`:
 * ``ai``         - AI difficulty of the enemies.
 * ``attackers``  - how many enemies may attack at the same time.
 
-:data:`BOSS_LEVELS` adds (mini-)bosses to the last wave of a level; the
-bosses themselves are defined in :mod:`src.story.bosses`.
+:data:`BOSS_LEVELS` adds (mini-)bosses as an extra final wave; the bosses
+themselves are defined in :mod:`src.story.bosses`.
 
 To change the balancing only this table has to be edited.
 """
@@ -66,45 +66,46 @@ class LevelDef:
 
     @property
     def wave_count(self) -> int:
-        return len(self.waves)
+        """Number of waves including the boss wave."""
+        return len(self.waves) + (1 if self.bosses else 0)
 
     @property
     def boss_count(self) -> int:
         return len(self.bosses)
 
 
-#               name                     waves                          hp    dmg  ai att
+#     name                      waves                 hp    dmg   ai att
 LEVEL_TABLE: list[tuple[str, str, float, float, Difficulty, int]] = [
-    ("Erste Schritte",          "1+1",                         0.35, 0.45, E, 1),  # 1
-    ("Gassenkampf",             "1+0 0+1 1+1",                 0.35, 0.50, E, 1),
-    ("Brückenwache",            "2+0 0+2",                     0.40, 0.50, E, 1),
-    ("Marktplatz",              "1+1 2+1",                     0.40, 0.55, E, 1),
-    ("Tempelhof",               "1+2 1+0",                     0.45, 0.55, E, 1),  # 5
-    ("Bambuswald",              "2+2 1+1",                     0.45, 0.60, E, 2),
-    ("Nebelpfad",               "2+1 1+2 1+1",                 0.50, 0.60, E, 2),
-    ("Hafenviertel",            "2+2 2+2",                     0.50, 0.65, E, 2),
-    ("Kirschblütenhain",        "1+1 2+2 1+2",                 0.50, 0.65, M, 2),
-    ("Bergpass",                "2+2 1+1 0+1",                 0.55, 0.70, M, 2),  # 10
-    ("Laternenfest",            "2+1 1+2 2+2",                 0.55, 0.70, M, 2),
-    ("Wasserfall",              "3+0 0+3 2+2",                 0.60, 0.75, M, 2),
-    ("Dächerjagd",              "2+2 3+2 2+2",                 0.60, 0.75, M, 2),
-    ("Verlassene Mine",         "2+3 3+2 2+2",                 0.65, 0.80, M, 2),
-    ("Schattentor",             "2+2 2+2 1+1",                 0.65, 0.80, M, 2),  # 15
-    ("Mondscheinufer",          "2+2 3+3",                     0.70, 0.80, M, 2),
-    ("Sturmküste",              "3+2 2+3 2+2",                 0.70, 0.85, M, 2),
-    ("Eisgipfel",               "2+2 3+3 2+3",                 0.75, 0.85, M, 2),
-    ("Geisterdorf",             "3+3 2+2 3+2",                 0.75, 0.90, M, 2),
-    ("Rote Festung",            "3+3 2+2 1+1",                 0.80, 0.90, M, 2),  # 20
-    ("Drachenbrücke",           "2+2 3+3 3+3",                 0.80, 0.90, H, 2),
-    ("Aschefelder",             "3+3 4+2 2+4",                 0.85, 0.95, H, 2),
-    ("Donnerschlucht",          "3+3 3+3 3+3",                 0.85, 0.95, H, 2),
-    ("Kaiserpalast",            "4+3 3+4 3+3",                 0.90, 1.00, H, 3),
-    ("Thronsaal",               "3+3 3+3 1+1",                 0.90, 1.00, H, 3),  # 25
-    ("Schattenmeer",            "4+4 3+3 4+3",                 0.95, 1.00, H, 3),
-    ("Sternenturm",             "3+4 4+3 4+4",                 0.95, 1.05, H, 3),
-    ("Leere",                   "4+4 4+4 3+3",                 1.00, 1.05, H, 3),
-    ("Vorhof der Schatten",     "4+4 4+4 4+4",                 1.00, 1.10, H, 3),
-    ("Herz der Finsternis",     "3+3 4+4 1+1",                 1.05, 1.10, H, 3),  # 30
+    ("Erste Schritte",           "1+1",                0.35, 0.40, E, 1),  # 1
+    ("Gassenkampf",              "1+0 0+1",            0.36, 0.41, E, 1),
+    ("Brückenwache",             "1+1 1+0",            0.37, 0.42, E, 1),
+    ("Marktplatz",               "1+1 1+0",            0.38, 0.42, E, 1),
+    ("Tempelhof",                "1+0 0+1",            0.40, 0.43, E, 1),  # 5
+    ("Bambuswald",               "1+1 1+1",            0.41, 0.44, E, 1),
+    ("Nebelpfad",                "1+1 1+0 0+1",        0.42, 0.45, E, 1),
+    ("Hafenviertel",             "1+1 1+0 0+1",        0.43, 0.45, E, 1),
+    ("Kirschblütenhain",         "1+1 1+1 0+1",        0.44, 0.46, E, 1),
+    ("Bergpass",                 "1+0 1+0 0+1",        0.45, 0.47, E, 1),  # 10
+    ("Laternenfest",             "1+1 1+1 0+1",        0.46, 0.48, E, 1),
+    ("Wasserfall",               "1+1 1+1 1+1",        0.48, 0.48, E, 1),
+    ("Dächerjagd",               "1+1 1+1 1+1",        0.49, 0.49, E, 1),
+    ("Verlassene Mine",          "1+1 1+1 1+1",        0.50, 0.50, E, 2),
+    ("Schattentor",              "1+1 1+1 0+1",        0.51, 0.51, E, 2),  # 15
+    ("Mondscheinufer",           "1+2 1+1 1+1",        0.52, 0.51, E, 2),
+    ("Sturmküste",               "1+2 1+1 1+1",        0.53, 0.52, E, 2),
+    ("Eisgipfel",                "1+2 2+1 1+1",        0.54, 0.53, E, 2),
+    ("Geisterdorf",              "1+2 2+1 1+1",        0.55, 0.54, E, 2),
+    ("Rote Festung",             "1+1 1+1 1+1",        0.57, 0.54, E, 2),  # 20
+    ("Drachenbrücke",            "1+2 2+1 1+2",        0.58, 0.55, E, 2),
+    ("Aschefelder",              "1+2 2+1 1+2",        0.59, 0.56, M, 2),
+    ("Donnerschlucht",           "1+2 2+1 1+2",        0.60, 0.57, M, 2),
+    ("Kaiserpalast",             "2+2 2+1 1+2",        0.61, 0.57, M, 2),
+    ("Thronsaal",                "1+2 2+1 1+1",        0.62, 0.58, M, 2),  # 25
+    ("Schattenmeer",             "1+2 2+1 1+1 1+1",    0.63, 0.59, M, 2),
+    ("Sternenturm",              "1+2 2+1 1+2 1+1",    0.65, 0.60, M, 2),
+    ("Leere",                    "1+2 2+1 1+2 1+1",    0.66, 0.60, M, 2),
+    ("Vorhof der Schatten",      "1+2 2+1 1+2 1+1",    0.67, 0.61, M, 2),
+    ("Herz der Finsternis",      "1+2 2+1 1+1 1+1",    0.68, 0.62, M, 2),  # 30
 ]
 
 # Mini-bosses every 5 levels, big bosses in level 15 and 30 (ids from bosses.py).
@@ -153,8 +154,8 @@ def build_waves(level: LevelDef, rng: random.Random | None = None) -> list[list[
                 stats = scale_enemy(rng.choice(ROSTER), level.hp, level.dmg)
                 specs.append(EnemySpec(stats, side, level.ai))
         waves.append(specs)
-    for boss_id in level.bosses:                 # bosses join the final wave
-        waves[-1].append(boss_spec(get_boss(boss_id)))
+    if level.bosses:                             # bosses get their own final wave
+        waves.append([boss_spec(get_boss(boss_id)) for boss_id in level.bosses])
     return waves
 
 

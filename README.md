@@ -48,14 +48,94 @@ Menü: Pfeiltasten + Enter, ESC = zurück · Im Kampf: ESC = Pause, F1 = Hitboxe
 
 ## Spielmodi und Regeln
 
+- **Story** – 30 Level gegen Gegnerwellen, mit Sternen und Bossen (siehe unten)
 - **Spieler vs Spieler** an einer Tastatur
 - **Spieler vs KI** mit Schwierigkeit Leicht / Mittel / Schwer. Im selben
   Bildschirm wird der KI-Gegner gewählt: **Automatisch** (trainiertes Modell,
   sonst Regel-KI) oder **Regel-KI**.
+- **Turnier** – 16 Kämpfer im K.-o.-System (siehe unten)
 - Ablauf: Modus → Charakterwahl → **Arena-Wahl** → Kampf
+- In jeder Charakterwahl gibt es die Karte **„?“ (Zufall)**: Eine Roulette-
+  Animation wählt einen zufälligen Kämpfer.
 - Best of 3, 60 Sekunden pro Runde. Bei Zeitablauf gewinnt, wer prozentual mehr
   HP hat. Bei einem Unentschieden bekommen beide einen Punkt.
 - Geblockte Angriffe verursachen nur 20 % Schaden.
+
+## Story-Modus
+
+**Story** ist der erste Punkt im Hauptmenü. In der Levelauswahl sind 30 Level
+zu sehen. Gesperrte Level sind ausgegraut und tragen ein Schloss; jedes
+geschaffte Level schaltet das nächste frei. Vor jedem Level wird ein Kämpfer
+gewählt (auch Zufall).
+
+- Ein Level besteht aus **Wellen**. Die Gegner kommen von links und/oder rechts
+  (Level 1: einer von links, einer von rechts). Später gibt es mehr Gegner,
+  mehr Wellen und stärkere Gegner.
+- Jeder Gegner hat einen Lebensbalken über dem Kopf, der eigene Balken ist oben.
+- Höchstens ein bis zwei Gegner greifen gleichzeitig an, und sie wechseln sich
+  ab: Nach einem Angriff warten die anderen kurz. Die übrigen Gegner halten
+  Abstand.
+- Vor jeder weiteren Welle gibt es 35 % Leben zurück, vor einer Boss-Welle 50 %.
+- Alle Wellen geschafft = Level gewonnen. K.O. = verloren, mit „Nochmal
+  versuchen“.
+- **Sterne:** 1 Stern fürs Schaffen, 2 Sterne bei mehr als 50 % Restleben,
+  3 Sterne zusätzlich unter dem Zeitlimit des Levels (wird im Kampf oben rechts
+  angezeigt). Der Ergebnisbildschirm zeigt, welche Bedingung erfüllt ist.
+  Gespeichert wird immer das beste Ergebnis; die Levelauswahl zeigt die Sterne
+  je Level und die Summe (maximal 90).
+- **Bosse:**
+  - Mini-Bosse in Level 5, 10, 20 und 25: Gorou der Brecher, Kitsune,
+    Raijin-Wächter und Yuki-Onna. Sie sind größer, haben mehr Leben und Schaden
+    und eine eigene Spezialattacke.
+  - Bosse in Level 15 und 30: Der Eiserne Shogun und Kagemaru, Herr der
+    Schatten. Sie wechseln zwischen drei Angriffsmustern, haben einen großen
+    Lebensbalken oben und werden unter 50 % Leben wütend (Phase 2: schneller,
+    stärker, kürzere Abklingzeiten).
+- Der Fortschritt wird in `data/story_progress.json` gespeichert und beim Start
+  geladen. In der Levelauswahl setzt **R** ihn nach einer Sicherheitsabfrage
+  zurück.
+
+| Datei | Inhalt |
+|---|---|
+| `src/story/levels.py` | Level-Tabelle: Wellen (links+rechts), Gegner-Leben und -Schaden, KI-Stufe, gleichzeitige Angreifer, Boss-Level |
+| `src/story/bosses.py` | Alle (Mini-)Bosse: Aussehen, Größe, Werte, Spezialattacken, Angriffsmuster, Phase 2 |
+| `src/story/stars.py` | Sternkriterien und Zeitlimits an einer Stelle (`STAR_RULES`) |
+| `src/story/progress.py` | Spielstand laden/speichern, Freischalten, Zurücksetzen |
+| `src/story/story_scenes.py` | Levelauswahl, Charakterwahl, Ergebnisbildschirm |
+| `src/game/wave_manager.py` | Ablauf der Wellen (Banner, nacheinander erscheinende Gegner) |
+| `src/game/wave_fight.py` | Kampf eines Spielers gegen mehrere Gegner |
+
+`python main.py --wellen` startet eine kurze Wellen-Demo ohne Story.
+
+### Balancing
+
+Die Level-Tabelle ist mit einem Simulationswerkzeug abgestimmt: Eine
+regelbasierte KI auf „Schwer“ spielt jedes Level ohne Grafik durch.
+
+```bash
+python -m src.story.balance              # alle Level, je 3 Durchläufe
+python -m src.story.balance 5 15 30 -n 5 # ausgewählte Level
+```
+
+Ausgegeben werden Siegquote, Restleben, Zeit und der Anteil mit 2 bzw. 3
+Sternen. Zielkurve: bis Level 20 schafft die KI praktisch jedes Level, danach
+sinkt die Quote auf etwa 30–50 % in den letzten Leveln.
+
+## Turnier
+
+Im **Turnier** wählt man einen Kämpfer. Dazu kommen 15 KI-Kämpfer mit zufälligen
+Charakteren (doppelte sind erlaubt). Gespielt wird im K.-o.-System:
+Achtelfinale → Viertelfinale → Halbfinale → Finale.
+
+- Vor jedem Kampf erscheint der Turnierbaum; Ausgeschiedene sind ausgegraut
+  und durchgestrichen.
+- Kämpfe KI gegen KI werden ausgelost: Wer mehr Leben, Schaden und Tempo hat,
+  gewinnt öfter.
+- Die KI wird jede Runde stärker: Leicht → Mittel → Schwer → Schwer.
+- Bei einer Niederlage zeigt ein Bildschirm die erreichte Runde. Wer das Finale
+  gewinnt, bekommt einen Pokal.
+- Logik in `src/modes/tournament.py`, Bildschirme in
+  `src/modes/tournament_scenes.py`.
 
 ## Arenen
 
@@ -171,6 +251,18 @@ mypy src main.py            # Type Hints prüfen
 Getestet werden u. a. Schaden und Blocken, Treffer und Hitboxen, Rundenlogik,
 Spezialattacken, KI-Verhalten und Schwierigkeit, Aufzeichnung, alle
 Datenqualitätsdimensionen, die ML-Pipeline sowie Menüs und Szenenwechsel.
+Für die neuen Modi gibt es eigene Testdateien:
+
+| Datei | Prüft |
+|---|---|
+| `tests/test_tournament.py` | Turnierbaum, Simulation, Runden, Sieg und Ausscheiden |
+| `tests/test_waves.py` | Wellen-Ablauf, Angriffs-Reihenfolge, Heilung, Sieg/Niederlage |
+| `tests/test_story.py` | Level-Daten, Freischalten, Sterne, Speichern/Laden, Story-Bildschirme |
+| `tests/test_bosses.py` | Boss-Plan, Werte, Aussehen, Angriffsmuster, Phase 2 |
+| `tests/test_balance.py` | Balancing-Werkzeug |
+
+Die Tests schreiben nie in die echten Dateien `data/options.json` und
+`data/story_progress.json` (siehe `tests/conftest.py`).
 
 ## Projektstruktur
 
@@ -181,7 +273,9 @@ Kageken/
 ├── requirements-dev.txt     ruff, mypy
 ├── pyproject.toml           Einstellungen für pytest, ruff und mypy
 ├── src/
-│   ├── game/                Spielschleife, Kämpfer, Charaktere, UI, Menüs, Einstellungen
+│   ├── game/                Spielschleife, Kämpfer, Charaktere, UI, Menüs, Wellenkampf
+│   ├── modes/               Turnier
+│   ├── story/               Story-Modus: Level, Bosse, Sterne, Spielstand, Balancing
 │   ├── controllers/         Tastatur- und KI-Controller, Aktionen
 │   └── ai/                  Aufzeichnung, Datenqualität, Aufbereitung, Training, Evaluation
 ├── data/                    raw/ (Aufzeichnungen), processed/ (bereinigt, Train/Test)

@@ -38,7 +38,9 @@ def test_minibosses_are_bigger_and_stronger_with_own_special() -> None:
         stats = boss_stats(boss)
         assert stats.height > boss.base.height and stats.width > boss.base.width
         assert stats.max_hp > NORMAL_HP
-        assert stats.damage_mult >= 1.0
+        # stronger than every regular enemy of the story (scaled roster fighters)
+        assert boss.damage > max(lv.dmg for lv in LEVELS)
+        assert boss.max_hp > max(lv.hp for lv in LEVELS) * NORMAL_HP
         assert all(p.attack.name not in specials for p in boss.patterns)
 
 
@@ -65,12 +67,13 @@ def test_unknown_boss_is_an_error() -> None:
         get_boss("nobody")
 
 
-def test_bosses_join_the_last_wave() -> None:
+def test_bosses_get_their_own_final_wave() -> None:
     level = get_level(15)
     waves = build_waves(level)
-    assert [e.title for e in waves[-1] if e.is_boss] == ["Der Eiserne Shogun"]
+    assert [e.title for e in waves[-1]] == ["Der Eiserne Shogun"]
     assert not any(e.is_boss for wave in waves[:-1] for e in wave)
     assert level.enemy_count == sum(len(w) for w in waves)
+    assert level.wave_count == len(waves)
 
 
 def test_brain_cycles_patterns_after_the_special_ends() -> None:

@@ -148,3 +148,37 @@ def test_pause_menu_and_restart(app: Game) -> None:
     scene.draw(app.screen)
     scene.restart()
     assert not scene.enemies and scene.waves.wave_number == 1 and not scene.paused
+
+
+def test_player_heals_between_waves(app: Game) -> None:
+    from src.game.wave_fight import WAVE_HEAL
+
+    scene = WaveFightScene(app, KAGE, [[L1], [R1]])
+    app.change_scene(scene)
+    step(scene, WAVE_INTRO + 0.2)
+    scene.player.hp = 30.0
+    for enemy in scene.active_enemies:
+        enemy.fighter.hp = 0
+        enemy.fighter.state = enemy.fighter.state.__class__.KO
+    step(scene, 0.1)
+    assert scene.waves.wave_number == 2
+    assert scene.player.hp == pytest.approx(30 + KAGE.max_hp * WAVE_HEAL)
+    assert scene.healed > 0
+    scene.draw(app.screen)
+
+
+def test_enemies_take_turns_attacking(app: Game) -> None:
+    from src.controllers.base import FighterInput
+    from src.game.wave_fight import ATTACK_GAP
+
+    scene = WaveFightScene(app, KAGE, [[L1, R1]], max_attackers=2)
+    for spec in (L1, R1):
+        scene.spawn(spec)
+    punch = FighterInput(light=True)
+    for enemy in scene.enemies:                    # both want to punch every frame
+        enemy.controller.get_input = lambda: punch  # type: ignore[method-assign]
+        enemy.fighter.x = scene.player.x + (-60 if enemy.spec.side == Side.LEFT else 60)
+    scene._step(DT, allow_input=True)
+    attacking = [e for e in scene.enemies if e.fighter.is_attacking]
+    assert len(attacking) == 1                     # only one may start an attack
+    assert scene.attack_gap == pytest.approx(ATTACK_GAP)

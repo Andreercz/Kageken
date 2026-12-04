@@ -50,6 +50,7 @@ class BossDef:
         patterns: Special attacks - a boss cycles through all of them.
         enrage_at: HP ratio below which the boss enters phase 2 (bosses only).
         side: Screen edge the boss enters from.
+        ai: AI difficulty of the boss.
     """
 
     id: str
@@ -64,6 +65,7 @@ class BossDef:
     patterns: tuple[Pattern, ...]
     enrage_at: float = 0.0
     side: Side = Side.RIGHT
+    ai: Difficulty = Difficulty.HARD
 
     @property
     def is_main_boss(self) -> bool:
@@ -133,7 +135,7 @@ BOSSES: dict[str, BossDef] = {b.id: b for b in (
              glove=(120, 120, 130), shoe=(40, 32, 28), accent=(230, 120, 40),
              hair=(70, 70, 80), eye=(240, 130, 40), bulk=1.3, head_style="helmet",
              extras=("armor", "pauldrons"), special_fx="quake", fx_color=(200, 130, 60)),
-        max_hp=150, damage=1.05, size=1.2, speed=0.85,
+        max_hp=140, damage=0.9, size=1.2, speed=0.85, ai=Difficulty.EASY,
         patterns=(Pattern(EARTH_BREAKER, "quake"),), side=Side.RIGHT),
     BossDef(
         "kitsune", "Kitsune", MINIBOSS, HANA,
@@ -141,7 +143,7 @@ BOSSES: dict[str, BossDef] = {b.id: b for b in (
              glove=(246, 236, 236), shoe=(60, 30, 40), accent=(250, 140, 50),
              hair=(250, 170, 80), eye=(250, 190, 40), bulk=0.95, head_style="long_hair",
              extras=("ribbons", "sleeves"), special_fx="fire", fx_color=(90, 170, 255)),
-        max_hp=150, damage=1.05, size=1.15, speed=1.1,
+        max_hp=140, damage=0.9, size=1.15, speed=1.1, ai=Difficulty.MEDIUM,
         patterns=(Pattern(FOX_FIRE, "fire"),), side=Side.LEFT),
     BossDef(
         "raijin", "Raijin-Wächter", MINIBOSS, RAIKO,
@@ -150,7 +152,7 @@ BOSSES: dict[str, BossDef] = {b.id: b for b in (
              hair=(240, 240, 250), eye=(120, 220, 255), bare_arms=True, bulk=1.25,
              head_style="spiky", extras=("beads", "pauldrons"), special_fx="lightning",
              fx_color=(250, 230, 90)),
-        max_hp=180, damage=1.15, size=1.22, speed=1.0,
+        max_hp=160, damage=0.95, size=1.22, speed=1.0, ai=Difficulty.MEDIUM,
         patterns=(Pattern(THUNDER_RUSH, "lightning"),), side=Side.RIGHT),
     BossDef(
         "yukionna", "Yuki-Onna", MINIBOSS, YUKI,
@@ -158,7 +160,7 @@ BOSSES: dict[str, BossDef] = {b.id: b for b in (
              glove=(200, 226, 250), shoe=(120, 150, 190), accent=(90, 160, 230),
              hair=(236, 244, 255), eye=(80, 180, 255), bulk=0.95, head_style="long_hair",
              extras=("sleeves", "hakama"), special_fx="ice", fx_color=(150, 220, 255)),
-        max_hp=190, damage=1.15, size=1.18, speed=1.05,
+        max_hp=180, damage=1.0, size=1.18, speed=1.05, ai=Difficulty.MEDIUM,
         patterns=(Pattern(BLIZZARD_SHARD, "ice"),), side=Side.LEFT),
     BossDef(
         "shogun", "Der Eiserne Shogun", BOSS, TETSU,
@@ -167,7 +169,7 @@ BOSSES: dict[str, BossDef] = {b.id: b for b in (
              hair=(40, 40, 46), eye=(255, 80, 60), bulk=1.4, arm_factor=1.05,
              head_style="helmet", extras=("armor", "pauldrons", "katana", "cape"),
              special_fx="slash", fx_color=(255, 200, 80)),
-        max_hp=320, damage=1.25, size=1.32, speed=0.9,
+        max_hp=240, damage=0.9, size=1.32, speed=0.9, ai=Difficulty.MEDIUM,
         patterns=(Pattern(SHOGUN_CUT, "slash"), Pattern(SHOGUN_QUAKE, "quake"),
                   Pattern(SHOGUN_CHARGE, "afterimage")),
         enrage_at=0.5),
@@ -178,7 +180,7 @@ BOSSES: dict[str, BossDef] = {b.id: b for b in (
              hair=(20, 14, 30), eye=(200, 90, 255), bulk=1.15, arm_factor=1.08,
              head_style="hood", extras=("cape", "scarf", "pauldrons"),
              special_fx="afterimage", fx_color=(170, 80, 255)),
-        max_hp=420, damage=1.35, size=1.36, speed=1.1,
+        max_hp=240, damage=0.9, size=1.36, speed=1.1, ai=Difficulty.MEDIUM,
         patterns=(Pattern(SHADOW_DASH, "afterimage"), Pattern(SHADOW_ORB, "fire"),
                   Pattern(SHADOW_RISE, "crescent")),
         enrage_at=0.5),
@@ -218,7 +220,7 @@ def boss_stats(boss: BossDef, pattern: int = 0, enraged: bool = False) -> Charac
 
 def boss_spec(boss: BossDef) -> EnemySpec:
     """Enemy entry for the wave manager."""
-    return EnemySpec(boss_stats(boss), boss.side, Difficulty.HARD, rank=boss.rank,
+    return EnemySpec(boss_stats(boss), boss.side, boss.ai, rank=boss.rank,
                      title=boss.name, brain=lambda: BossBrain(boss))
 
 

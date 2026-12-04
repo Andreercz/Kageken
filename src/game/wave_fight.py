@@ -3,8 +3,10 @@
 Enemies enter in waves from both screen edges (see :mod:`wave_manager`).
 Only the ``max_attackers`` enemies closest to the player may attack at the
 same time; the others keep their distance - like in classic beat 'em ups,
-so a crowd stays fair. Every enemy has a small health bar above its head,
-bosses get a big one at the top of the screen.
+so a crowd stays fair. Attacking enemies also take turns: after one of them
+starts an attack, the others wait for :data:`ATTACK_GAP` seconds. Between
+waves the player recovers some health. Every enemy has a small health bar
+above its head, bosses get a big one at the top of the screen.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from typing import TYPE_CHECKING
 import pygame
 
 from src.controllers.ai_controller import AIController
-from src.controllers.base import NO_INPUT, FighterInput
+from src.controllers.base import NO_INPUT, Controller, FighterInput
 from src.controllers.keyboard_controller import KeyboardController
 from src.game import gfx, settings
 from src.game.combat import resolve_combat, separate_fighters
@@ -46,6 +48,9 @@ from src.game.wave_manager import EnemyBrain, EnemySpec, Side, WaveManager, Wave
 if TYPE_CHECKING:
     from src.game.game import Game
 
+ATTACK_GAP = 0.9            # after an enemy starts an attack the others wait this long
+WAVE_HEAL = 0.35            # share of max HP restored before every further wave
+BOSS_WAVE_HEAL = 0.5        # ... and before a wave with a (mini-)boss
 BANNER_TIME = 1.6           # seconds of the "PHASE 2" banner
 ENEMY_FADE = 1.3            # seconds a defeated enemy stays on the floor
 END_DELAY = 2.0             # seconds of "LEVEL GESCHAFFT" / "NIEDERLAGE" banner
@@ -88,7 +93,8 @@ class WaveFightScene(Scene):
     def __init__(self, app: Game, player_stats: object, waves: Sequence[Sequence[EnemySpec]],
                  *, title: str = "", on_finish: Callable[[WaveResult], None] | None = None,
                  on_quit: Callable[[], None] | None = None, max_attackers: int = 2,
-                 time_goal: float | None = None, rng: random.Random | None = None) -> None:
+                 time_goal: float | None = None, rng: random.Random | None = None,
+                 player_controller: Controller | None = None) -> None:
         super().__init__(app)
         from src.game.characters import CharacterStats
 
@@ -100,6 +106,7 @@ class WaveFightScene(Scene):
         self.on_quit = on_quit or app.go_to_main_menu
         self.max_attackers = max_attackers
         self.time_goal = time_goal          # seconds for the third star (shown in the HUD)
+        self.player_controller = player_controller   # None = keyboard (AI for balancing)
         self.rng = rng or random.Random()
         self.pause_menu = OptionList([
             MenuOption("Fortsetzen", self.resume),
@@ -112,7 +119,9 @@ class WaveFightScene(Scene):
     def restart(self) -> None:
         """(Re)start the level from the first wave."""
         self.player = Fighter(self.player_stats, x=settings.SCREEN_WIDTH / 2, facing=1)
-        self.controller = KeyboardController(self.app.key_bindings()[0])
+        self.controller: Controller = (self.player_controller
+                                       or KeyboardController(self.app.key_bindings()[0]))
+        self.controller.reset()
         self.health_bar = HealthBar(self.player, "left")
         self.waves = WaveManager(self.waves_data)
         self.enemies: list[Enemy] = []
@@ -125,6 +134,9 @@ class WaveFightScene(Scene):
         self.result: WaveResult | None = None
         self.paused = False
         self.banner: tuple[str, float] | None = None   # text, remaining seconds
+        self.attack_gap = 0.0               # time until another enemy may start an attack
+        self.healed = 0                     # HP restored before the current wave
+        self.heal_timer = 0.0
         self.time = 0.0
 
     def resume(self) -> None:
@@ -187,6 +199,7 @@ class WaveFightScene(Scene):
         if self.paused:
             return
         self.time += dt
+        self.heal_timer = max(0.0, self.heal_timer - dt)
         if self.banner is not None:
             text, left = self.banner
             self.banner = (text, left - dt) if left > dt else None
@@ -210,8 +223,11 @@ class WaveFightScene(Scene):
             return
 
         self.elapsed += dt
+        wave_before = self.waves.wave_index
         for spec in self.waves.update(dt, len(self.active_enemies)):
             self.spawn(spec)
+        if self.waves.wave_index != wave_before:
+            self._heal_between_waves()
         self._step(dt, allow_input=True)
 
         if self.player.is_ko:
@@ -233,9 +249,11 @@ class WaveFightScene(Scene):
         if targets:
             nearest = min(targets, key=lambda e: abs(e.fighter.x - player.x))
             player.face_towards(nearest.fighter.x)
+            self.controller.bind(player, nearest.fighter, self)   # AI player: nearest foe
         player.update(inp, dt)
 
         allowed = self.attackers()
+        self.attack_gap = max(0.0, self.attack_gap - dt)
         for i, enemy in enumerate(self.enemies):
             f = enemy.fighter
             enemy_input = enemy.controller.get_input()
@@ -243,8 +261,14 @@ class WaveFightScene(Scene):
                 enemy_input = NO_INPUT
             elif i not in allowed:
                 enemy_input = self._wait_input(f, enemy_input)
+            elif self.attack_gap > 0:
+                enemy_input = replace(enemy_input, light=False, heavy=False, kick=False,
+                                      special=False)       # wait for its turn
+            was_attacking = f.is_attacking
             f.face_towards(player.x)
             f.update(enemy_input, dt)
+            if f.is_attacking and not was_attacking:
+                self.attack_gap = ATTACK_GAP
             if enemy.brain is not None and enemy.active:
                 self._think(enemy)
 
@@ -262,6 +286,18 @@ class WaveFightScene(Scene):
             self._resolve_hits()
         self.projectiles = [p for p in self.projectiles if p.alive]
         self._remove_defeated(dt)
+
+    def _heal_between_waves(self) -> None:
+        """A short breather: restore part of the player's health."""
+        player = self.player
+        if player.is_ko:
+            return
+        before = player.hp
+        boss_wave = any(e.is_boss for e in self.waves.waves[self.waves.wave_index])
+        heal = BOSS_WAVE_HEAL if boss_wave else WAVE_HEAL
+        player.hp = min(float(player.stats.max_hp), player.hp + player.stats.max_hp * heal)
+        self.healed = round(player.hp - before)
+        self.heal_timer = BANNER_TIME if self.healed > 0 else 0.0
 
     def _think(self, enemy: Enemy) -> None:
         """Let a boss switch its attack pattern or enter phase 2."""
@@ -423,6 +459,9 @@ class WaveFightScene(Scene):
             text = "LETZTE WELLE" if w.is_last_wave and w.total_waves > 1 else \
                 f"WELLE {w.wave_number}"
             draw_center_text(surface, text, fonts.large, GOLD, 196)
+            if self.heal_timer > 0:
+                draw_text(surface, f"+{self.healed} Leben", fonts.menu, (110, 220, 130),
+                          outline=1.5, midbottom=(settings.SCREEN_WIDTH // 2, 180))
             if bosses:
                 label = bosses[0].title or bosses[0].stats.name
                 kind = "BOSS" if bosses[0].rank == "boss" else "MINI-BOSS"
