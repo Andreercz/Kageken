@@ -171,7 +171,7 @@ def draw_slash(surface: pygame.Surface, area: pygame.Rect, facing: int, color: C
 # --- projectiles -----------------------------------------------------------------------
 def draw_projectile(surface: pygame.Surface, projectile: Projectile, time: float) -> None:
     """Draw a projectile in the style of its owner's special attack."""
-    look = look_for(projectile.owner.stats)
+    look = look_for(projectile.owner_stats)
     style = look.special_fx
     x, y, d = projectile.x, projectile.y, projectile.direction
     w, h = projectile.data.width, projectile.data.height

@@ -12,15 +12,24 @@ spawn and tells it how many enemies are still alive.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from typing import Protocol
 
 from src.game.characters import CharacterStats
 from src.game.settings import Difficulty
 
 WAVE_INTRO = 1.6       # seconds the "WELLE n" banner is shown before spawning
 SPAWN_GAP = 0.7        # seconds between two enemies of the same wave
+
+
+class EnemyBrain(Protocol):
+    """Extra behaviour of special enemies (boss attack patterns, phase 2)."""
+
+    def update(self, special_cooldown: float, hp_ratio: float,
+               busy: bool = False) -> tuple[CharacterStats | None, str]:
+        """Return new stats (or None) and an event name (``""`` = nothing)."""
 
 
 class Side(str, Enum):
@@ -38,6 +47,7 @@ class EnemySpec:
         difficulty: AI difficulty of this enemy.
         rank: ``normal`` | ``miniboss`` | ``boss`` (affects HUD and looks).
         title: Name shown above a (mini-)boss.
+        brain: Optional factory for extra behaviour (bosses).
     """
 
     stats: CharacterStats
@@ -45,6 +55,7 @@ class EnemySpec:
     difficulty: Difficulty = Difficulty.EASY
     rank: str = "normal"
     title: str = ""
+    brain: Callable[[], EnemyBrain] | None = None
 
     @property
     def is_boss(self) -> bool:

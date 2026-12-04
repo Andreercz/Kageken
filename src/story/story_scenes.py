@@ -24,7 +24,7 @@ from src.game.ui import (
     draw_text,
 )
 from src.game.wave_fight import WaveFightScene, WaveResult
-from src.story.levels import LEVELS, LevelDef, build_waves, get_level
+from src.story.levels import LEVELS, LevelDef, boss_names, build_waves, get_level
 from src.story.stars import Criterion, calculate_stars, criteria, time_limit
 
 if TYPE_CHECKING:
@@ -52,9 +52,11 @@ def choose_fighter(app: Game, level: LevelDef) -> None:
     """Character selection (with random card) before a level."""
     from src.game.character_select import CharacterSelectScene
 
-    info = (level.name,
-            f"{level.wave_count} Wellen · {level.enemy_count} Gegner",
-            f"KI: {DIFFICULTY_TEXT.get(level.ai.value, level.ai.value)}")
+    info: tuple[str, ...] = (level.name,
+                             f"{level.wave_count} Wellen · {level.enemy_count} Gegner",
+                             f"KI: {DIFFICULTY_TEXT.get(level.ai.value, level.ai.value)}")
+    for name, main in boss_names(level):
+        info += (f"{'BOSS' if main else 'Mini-Boss'}: {name}",)
     app.change_scene(CharacterSelectScene(
         app, GameMode.PVAI, single=True, heading=f"LEVEL {level.number} - WÄHLE DEINEN KÄMPFER",
         info=info, on_confirm=lambda stats: play_level(app, level, stats),
@@ -173,6 +175,7 @@ class LevelSelectScene(Scene):
             draw_padlock(surface, rect.centerx, rect.centery + 2, 1.0)
             draw_text(surface, str(level.number), fonts.tiny, LOCK_INK,
                       topleft=(rect.left + 6, rect.top + 4))
+            self._draw_boss_tag(surface, level, rect)
             return
         top = (92, 66, 120) if not cleared else (120, 92, 46)
         bottom = (54, 40, 74) if not cleared else (74, 54, 28)
@@ -182,6 +185,7 @@ class LevelSelectScene(Scene):
         gfx.rect(surface, top, (rect.left, rect.top + split - 9, rect.width, 9))
         draw_text(surface, str(level.number), fonts.medium, GOLD if cleared else TEXT,
                   outline=2, center=(rect.centerx, rect.centery - 6))
+        self._draw_boss_tag(surface, level, rect)
         if cleared:
             earned = self.progress.stars_for(level.number)
             for k in range(3):
@@ -190,6 +194,19 @@ class LevelSelectScene(Scene):
         elif level.number == self.progress.unlocked:
             draw_text(surface, "NEU", fonts.tiny, PLAYER_COLORS[0],
                       midbottom=(rect.centerx, rect.bottom - 4))
+
+    def _draw_boss_tag(self, surface: pygame.Surface, level: LevelDef,
+                       rect: pygame.Rect) -> None:
+        """Small red/orange tag in the top-right corner of boss levels."""
+        if not level.bosses:
+            return
+        main = any(main for _, main in boss_names(level))
+        text, color = ("BOSS", (220, 40, 60)) if main else ("MINI", (230, 130, 40))
+        tag = pygame.Rect(0, 0, 34 if main else 30, 14)
+        tag.topright = (rect.right - 3, rect.top + 3)
+        gfx.rect(surface, INK, tag.inflate(2, 2), border_radius=4)
+        gfx.rect(surface, color, tag, border_radius=4)
+        draw_text(surface, text, self.app.fonts.tiny, (255, 245, 240), center=tag.center)
 
     def _draw_info(self, surface: pygame.Surface) -> None:
         fonts = self.app.fonts
@@ -210,6 +227,10 @@ class LevelSelectScene(Scene):
         waves = "  ·  ".join(f"{w.left} links / {w.right} rechts" for w in level.waves)
         draw_text(surface, f"{level.wave_count} Wellen:  {waves}", fonts.small, TEXT,
                   topleft=(box.left + 20, box.top + 76))
+        for name, main in boss_names(level):
+            label = f"{'BOSS' if main else 'MINI-BOSS'}: {name}"
+            draw_text(surface, label, fonts.normal, (230, 60, 70) if main else (240, 150, 60),
+                      outline=1, midtop=(box.centerx + 40, box.top + 38))
         right = box.right - 20
         draw_text(surface, f"{level.enemy_count} Gegner", fonts.menu, GOLD, outline=1,
                   topright=(right, box.top + 14))

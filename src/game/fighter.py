@@ -322,6 +322,12 @@ class Fighter:
         self.x = max(min_x, min(max_x, self.x))
 
     # ------------------------------------------------------------------- draw
+    def change_stats(self, stats: CharacterStats) -> None:
+        """Swap stats during a fight (boss patterns); HP stays as it is."""
+        self.stats = stats
+        if self._renderer is not None and self._renderer.stats.name == stats.name:
+            self._renderer.stats = stats          # same look: keep animation state
+
     def draw(self, surface: pygame.Surface, show_boxes: bool = False) -> None:
         """Render the fighter (animated figure, see :mod:`src.game.graphics`)."""
         if (self._renderer is None or self._renderer.stats is not self.stats

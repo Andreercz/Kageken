@@ -21,6 +21,7 @@ class Projectile:
         if attack.projectile is None:
             raise ValueError("attack has no projectile data")
         self.owner = owner
+        self.owner_stats = owner.stats   # look at launch time (bosses change stats)
         self.attack = attack
         self.data = attack.projectile
         self.x = x

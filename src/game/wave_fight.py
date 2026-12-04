@@ -41,11 +41,12 @@ from src.game.ui import (
     draw_text,
     hp_color,
 )
-from src.game.wave_manager import EnemySpec, Side, WaveManager, WavePhase
+from src.game.wave_manager import EnemyBrain, EnemySpec, Side, WaveManager, WavePhase
 
 if TYPE_CHECKING:
     from src.game.game import Game
 
+BANNER_TIME = 1.6           # seconds of the "PHASE 2" banner
 ENEMY_FADE = 1.3            # seconds a defeated enemy stays on the floor
 END_DELAY = 2.0             # seconds of "LEVEL GESCHAFFT" / "NIEDERLAGE" banner
 HITSTOP_FRAMES = 4
@@ -73,6 +74,8 @@ class Enemy:
     spec: EnemySpec
     gone: float = 0.0        # time lying defeated on the floor
     trail_hp: float = 0.0    # delayed HP for the white damage trail
+    brain: EnemyBrain | None = None
+    enraged: bool = False
 
     @property
     def active(self) -> bool:
@@ -121,6 +124,8 @@ class WaveFightScene(Scene):
         self.end_timer = 0.0
         self.result: WaveResult | None = None
         self.paused = False
+        self.banner: tuple[str, float] | None = None   # text, remaining seconds
+        self.time = 0.0
 
     def resume(self) -> None:
         self.paused = False
@@ -159,9 +164,11 @@ class WaveFightScene(Scene):
     def attackers(self) -> set[int]:
         """Indices (into ``enemies``) of the enemies allowed to attack now."""
         active = [(abs(e.fighter.x - self.player.x), i) for i, e in enumerate(self.enemies)
-                  if e.active]
+                  if e.active and not e.spec.is_boss]
         active.sort()
-        return {i for _, i in active[: self.max_attackers]}
+        bosses = {i for i, e in enumerate(self.enemies) if e.active and e.spec.is_boss}
+        free = max(0, self.max_attackers - len(bosses))   # bosses always attack
+        return bosses | {i for _, i in active[:free]}
 
     # ---------------------------------------------------------------- update
     def spawn(self, spec: EnemySpec) -> Enemy:
@@ -170,7 +177,8 @@ class WaveFightScene(Scene):
         fighter = Fighter(spec.stats, x=x, facing=1 if spec.side == Side.LEFT else -1)
         controller, _ = cpu_controller(self.app.options, spec.difficulty, announce=False)
         controller.bind(fighter, self.player, self)
-        enemy = Enemy(fighter, controller, spec, trail_hp=fighter.hp)
+        brain = spec.brain() if spec.brain is not None else None
+        enemy = Enemy(fighter, controller, spec, trail_hp=fighter.hp, brain=brain)
         self.enemies.append(enemy)
         self.spawn_fx.append((x, 1 if spec.side == Side.LEFT else -1, 0.0))
         return enemy
@@ -178,6 +186,10 @@ class WaveFightScene(Scene):
     def update(self, dt: float) -> None:
         if self.paused:
             return
+        self.time += dt
+        if self.banner is not None:
+            text, left = self.banner
+            self.banner = (text, left - dt) if left > dt else None
         self.health_bar.update(dt)
         for spark in self.sparks:
             spark.update()
@@ -233,6 +245,8 @@ class WaveFightScene(Scene):
                 enemy_input = self._wait_input(f, enemy_input)
             f.face_towards(player.x)
             f.update(enemy_input, dt)
+            if enemy.brain is not None and enemy.active:
+                self._think(enemy)
 
         fighters = [player] + [e.fighter for e in self.enemies if e.active]
         for a_index, a in enumerate(fighters):
@@ -248,6 +262,20 @@ class WaveFightScene(Scene):
             self._resolve_hits()
         self.projectiles = [p for p in self.projectiles if p.alive]
         self._remove_defeated(dt)
+
+    def _think(self, enemy: Enemy) -> None:
+        """Let a boss switch its attack pattern or enter phase 2."""
+        assert enemy.brain is not None
+        f = enemy.fighter
+        stats, event = enemy.brain.update(f.special_cooldown, f.hp / f.stats.max_hp,
+                                          f.is_attacking)
+        if stats is not None:
+            f.change_stats(stats)
+        if event == "enrage":
+            enemy.enraged = True
+            name = (enemy.spec.title or f.stats.name).upper()
+            self.banner = (f"{name} WIRD WÜTEND!", BANNER_TIME)
+            self.spawn_fx.append((f.x, f.facing, 0.0))
 
     def _wait_input(self, fighter: Fighter, inp: FighterInput) -> FighterInput:
         """An enemy without attack token: no attacks, keep some distance."""
@@ -283,6 +311,12 @@ class WaveFightScene(Scene):
             glow(surface, (x, settings.GROUND_Y - 60), 50 + 60 * age, (220, 200, 255),
                  int(160 * (1 - age / 0.5)))
             draw_speed_lines(surface, (x, settings.GROUND_Y - 60), direction, (230, 220, 255))
+        for enemy in self.enemies:
+            if enemy.enraged and enemy.active:
+                f = enemy.fighter
+                pulse = 0.5 + 0.5 * math.sin(self.time * 8)
+                glow(surface, (f.x, f.y - f.stats.height * 0.5), f.stats.height * 0.8,
+                     (255, 60, 60), int(70 + 60 * pulse))
         fighters = [e.fighter for e in self.enemies] + [self.player]
         for fighter in sorted(fighters, key=lambda f: (not f.is_ko, f.is_attacking)):
             fighter.draw(surface)
@@ -359,8 +393,11 @@ class WaveFightScene(Scene):
                  border_radius=4)
         gfx.rect(surface, (200, 30, 50), (x + width * (1 - ratio), y, width * ratio, 16),
                  border_radius=4)
-        draw_text(surface, f"WELLE {self.waves.wave_number} / {self.waves.total_waves}",
-                  fonts.tiny, MUTED, topright=(x + width, y + 22))
+        wave = f"WELLE {self.waves.wave_number} / {self.waves.total_waves}"
+        if boss.enraged:
+            wave = "PHASE 2   ·   " + wave
+        draw_text(surface, wave, fonts.tiny, KO_COLOR if boss.enraged else MUTED,
+                  topright=(x + width, y + 22))
 
     def _draw_announcement(self, surface: pygame.Surface) -> None:
         fonts = self.app.fonts
@@ -371,6 +408,11 @@ class WaveFightScene(Scene):
             else:
                 draw_banner(surface, 232, 120, KO_COLOR)
                 draw_center_text(surface, "NIEDERLAGE", fonts.large, KO_COLOR, 200)
+            return
+        if self.banner is not None:
+            text, left = self.banner
+            draw_banner(surface, 232, 80, KO_COLOR)
+            draw_center_text(surface, text, fonts.medium, KO_COLOR, 212)
             return
         w = self.waves
         if w.phase == WavePhase.INTRO:
