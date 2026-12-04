@@ -118,6 +118,8 @@ def test_ai_type_is_chosen_in_the_pvai_screen(app: Game) -> None:
 
 def test_main_menu_navigation(app: Game) -> None:
     menu = MainMenuScene(app)
+    assert menu.menu.options[0].label == "Story"      # story is the first entry
+    key(menu, pygame.K_DOWN)
     key(menu, pygame.K_DOWN)
     key(menu, pygame.K_RETURN)
     assert isinstance(app.scene, DifficultyScene)

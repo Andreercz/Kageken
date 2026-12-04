@@ -12,6 +12,7 @@ from src.game.graphics.stage import Stage
 from src.game.scene import Scene
 from src.game.settings import GameOptions
 from src.game.ui import Fonts
+from src.story.progress import StoryProgress
 
 LOGIC_DT = 1.0 / settings.FPS
 
@@ -22,6 +23,7 @@ class Game:
     def __init__(self) -> None:
         pygame.init()
         self.options = GameOptions.load()
+        self.story = StoryProgress.load()     # story mode progress (JSON save)
         self.display = create_display(settings.GAME_TITLE,
                                       (settings.SCREEN_WIDTH, settings.SCREEN_HEIGHT),
                                       fullscreen=self.options.fullscreen)
@@ -46,13 +48,19 @@ class Game:
         """The arena chosen last (remembered in the options)."""
         return ARENAS[self.options.arena % len(ARENAS)]
 
-    def set_arena(self, index: int) -> None:
-        """Switch the stage to another arena and remember the choice."""
-        self.options.arena = index % len(ARENAS)
-        self.options.save()
-        if self.stage.arena is not self.arena:
+    def set_arena(self, index: int, remember: bool = True) -> None:
+        """Switch the stage to another arena.
+
+        With ``remember`` the choice is stored in the options (map select);
+        modes that pick arenas themselves (tournament, story) pass False.
+        """
+        arena = ARENAS[index % len(ARENAS)]
+        if remember:
+            self.options.arena = index % len(ARENAS)
+            self.options.save()
+        if self.stage.arena is not arena:
             time = self.stage.time
-            self.stage = Stage(self.arena)
+            self.stage = Stage(arena)
             self.stage.time = time
 
     def key_bindings(self) -> list[KeyBindings]:

@@ -19,3 +19,13 @@ import pytest  # noqa: E402
 def _pygame() -> None:
     """Initialise pygame once, so every test file also runs on its own."""
     pygame.init()
+
+
+@pytest.fixture(autouse=True)
+def _isolated_save_files(tmp_path, monkeypatch) -> None:  # noqa: ANN001
+    """Never touch the real options / story save files from a test."""
+    from src.game import settings
+    from src.story import progress
+
+    monkeypatch.setattr(settings, "OPTIONS_FILE", tmp_path / "options.json")
+    monkeypatch.setattr(progress, "PROGRESS_FILE", tmp_path / "story_progress.json")

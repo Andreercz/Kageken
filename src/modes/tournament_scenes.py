@@ -105,7 +105,7 @@ class BracketScene(Scene):
         opponent = t.opponent()
         assert opponent is not None
         controller, kind = cpu_controller(self.app.options, t.difficulty)
-        self.app.set_arena(t.rng.randrange(len(ARENAS)))
+        self.app.set_arena(t.rng.randrange(len(ARENAS)), remember=False)
         logger = None
         if self.app.options.record_fights:
             logger = DataLogger(mode=GameMode.PVAI.value, recorded_slots=(1,))

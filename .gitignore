@@ -14,3 +14,7 @@ data/raw/*.csv
 data/processed/
 models/*.joblib
 models/model_info.json
+
+# story mode save game
+data/story_progress.json
+data/*.tmp
