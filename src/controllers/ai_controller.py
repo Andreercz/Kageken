@@ -39,7 +39,9 @@ AVERAGE_HALF_WIDTH = 30.0   # rough half body width of an opponent (px)
 class World(Protocol):
     """Anything that exposes the projectiles currently flying around."""
 
-    projectiles: Sequence[Projectile]
+    @property
+    def projectiles(self) -> Sequence[Projectile]:
+        """Projectiles currently flying (read-only view)."""
 
 
 # =============================================================================
