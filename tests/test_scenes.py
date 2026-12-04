@@ -360,3 +360,39 @@ def test_escape_in_map_select_returns_to_characters(app: Game) -> None:
     key(app.scene, pygame.K_ESCAPE)
     assert app.scene is select
     assert select.picking == 1
+
+
+# --- random character -------------------------------------------------------------------
+def test_random_card_rolls_and_lands_on_a_fighter(app: Game) -> None:
+    import random
+
+    from src.game.character_select import RANDOM_INDEX, ROLL_TIME
+
+    select = CharacterSelectScene(app, GameMode.PVP, rng=random.Random(3))
+    app.change_scene(select)
+    key(select, pygame.K_LEFT)                    # wraps from Kage to the "?" card
+    assert select.on_random(0)
+    key(select, pygame.K_RETURN)
+    assert select.rolling is not None
+    target = select.rolling[3]
+    seen = set()
+    for _ in range(int(ROLL_TIME * 60) + 2):
+        select.update(1 / 60)
+        seen.add(select.cursors[0])
+    assert select.rolling is None
+    assert select.cursors[0] == target and select.cursors[0] != RANDOM_INDEX
+    assert select.picking == 1
+    assert len(seen) > 3                          # the cursor raced over several cards
+
+
+def test_single_mode_hands_fighter_to_callback(app: Game) -> None:
+    chosen = []
+    select = CharacterSelectScene(app, GameMode.PVAI, single=True, info=("Turnier",),
+                                  on_confirm=chosen.append)
+    app.change_scene(select)
+    key(select, pygame.K_RIGHT)
+    key(select, pygame.K_RETURN)
+    for _ in range(60):
+        select.update(1 / 60)
+    select.draw(app.screen)
+    assert chosen == [RAIKO]
