@@ -1,9 +1,9 @@
 """Low-level drawing on a fighter's supersampled canvas.
 
 All coordinates are *local body units* (origin between the feet, y down);
-the painter converts them to canvas pixels. Shapes come in the anime cel
-style: a dark outline, a flat base colour and one hard shadow on the side
-away from the light.
+the painter converts them to canvas pixels. Shapes have a thin dark outline
+and three tones: shadow, base colour and a soft highlight towards the
+light. Limbs can follow an anatomical width profile (muscles, joints).
 
 Merging several shapes into one silhouette (e.g. skull + jaw, hair + bangs)
 works by drawing all outlines first (``stroke_*``) and the fills afterwards,
@@ -20,10 +20,14 @@ import pygame
 from src.game.graphics.looks import Color, shade
 
 Point = tuple[float, float]
+# Width profile of a limb: (t along the bone 0..1, half width on the +normal
+# side, half width on the -normal side) in body units.
+Profile = Sequence[tuple[float, float, float]]
 
-OUTLINE = 1.5        # outline thickness in body units
-SHADOW = 0.72        # brightness of the cel shadow
+OUTLINE = 0.9        # outline thickness in body units
+SHADOW = 0.7         # brightness of the shadow tone
 LIT_SHIFT = 0.24     # how far (in radii) the lit part is shifted towards the light
+HIGHLIGHT_MIX = 0.16  # how much white goes into the highlight tone
 
 
 class Painter:
@@ -90,6 +94,9 @@ class Painter:
         pygame.draw.circle(self.canvas, shade(color, SHADOW), self.p(c), r * self.ss)
         lit = (c[0] + self.light[0] * r * LIT_SHIFT, c[1] + self.light[1] * r * LIT_SHIFT)
         pygame.draw.circle(self.canvas, color, self.p(lit), r * (1 - LIT_SHIFT) * self.ss)
+        top = (c[0] + self.light[0] * r * 0.45, c[1] + self.light[1] * r * 0.45)
+        pygame.draw.circle(self.canvas, mix(color, (255, 255, 255), HIGHLIGHT_MIX),
+                           self.p(top), r * 0.35 * self.ss)
 
     def limb(self, a: Point, b: Point, wa: float, wb: float, color: Color,
              outline: bool = True, shaded: bool = True) -> None:
@@ -116,6 +123,52 @@ class Painter:
                              (b[0] + lx * rb * LIT_SHIFT, b[1] + ly * rb * LIT_SHIFT),
                              ra * (1 - LIT_SHIFT), rb * (1 - LIT_SHIFT), color)
 
+    # --- anatomical limbs -----------------------------------------------------------
+    def _profile_shape(self, a: Point, b: Point, profile: Profile, scale: float = 1.0,
+                       grow: float = 0.0, shift: Point = (0.0, 0.0)
+                       ) -> tuple[list[Point], list[tuple[Point, float]]]:
+        """Polygon plus end caps (centre, radius) of a profiled limb (local units)."""
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length = math.hypot(dx, dy) or 1e-6
+        ux, uy = dx / length, dy / length
+        nx, ny = -uy, ux
+        sx, sy = shift
+        left, right = [], []
+        for t, wp, wn in profile:
+            cx, cy = a[0] + ux * length * t + sx, a[1] + uy * length * t + sy
+            left.append((cx + nx * (wp * scale + grow), cy + ny * (wp * scale + grow)))
+            right.append((cx - nx * (wn * scale + grow), cy - ny * (wn * scale + grow)))
+        caps = []
+        for t, wp, wn in (profile[0], profile[-1]):
+            off = (wp - wn) / 2 * scale
+            c = (a[0] + ux * length * t + nx * off + sx, a[1] + uy * length * t + ny * off + sy)
+            caps.append((c, (wp + wn) / 2 * scale + grow))
+        return left + right[::-1], caps
+
+    def _fill_profile(self, segments: Sequence[tuple[Point, Point, Profile]], color: Color,
+                      scale: float = 1.0, grow: float = 0.0, light: float = 0.0) -> None:
+        for a, b, profile in segments:
+            width = sum(wp + wn for _, wp, wn in profile) / (2 * len(profile))
+            shift = (self.light[0] * width * light, self.light[1] * width * light)
+            poly, caps = self._profile_shape(a, b, profile, scale, grow, shift)
+            if len(poly) >= 3:
+                pygame.draw.polygon(self.canvas, color, [self.p(q) for q in poly])
+            for c, r in caps:
+                pygame.draw.circle(self.canvas, color, self.p(c), max(0.5, r * self.ss))
+
+    def shaped_limbs(self, segments: Sequence[tuple[Point, Point, Profile]], color: Color,
+                     outline: bool = True, shaded: bool = True) -> None:
+        """Limb chain following width profiles, drawn as one seamless shape."""
+        if outline:
+            self._fill_profile(segments, self.outline, grow=OUTLINE)
+        if not shaded:
+            self._fill_profile(segments, color)
+            return
+        self._fill_profile(segments, shade(color, SHADOW))
+        self._fill_profile(segments, color, scale=1 - LIT_SHIFT, light=LIT_SHIFT)
+        self._fill_profile(segments, mix(color, (255, 255, 255), HIGHLIGHT_MIX),
+                           scale=0.32, light=0.5)
+
     def line(self, a: Point, b: Point, width: float, color: Color) -> None:
         """Plain stroke with round ends (details, creases, lashes)."""
         self._capsule_px(a, b, width / 2, width / 2, color)
@@ -133,10 +186,20 @@ class Painter:
         pygame.draw.polygon(self.canvas, shade(color, SHADOW), [self.p(q) for q in points])
         cx = sum(q[0] for q in points) / len(points)
         cy = sum(q[1] for q in points) / len(points)
+        # The lit tone is the shape shrunk around its centre and moved towards the
+        # light; the move is limited by the shape's thickness (``inner``), so the
+        # tone always stays inside - also for long thin bands like belts.
+        inner = _inner_radius(points, (cx, cy))
         extent = max(math.hypot(q[0] - cx, q[1] - cy) for q in points)
-        lx, ly = cx + self.light[0] * extent * 0.6, cy + self.light[1] * extent * 0.6
-        lit = [(lx + (q[0] - lx) * depth, ly + (q[1] - ly) * depth) for q in points]
+        move = min(inner, extent * 0.6) * (1 - depth) * 1.6
+        lx, ly = self.light[0] * move, self.light[1] * move
+        lit = [(cx + (q[0] - cx) * depth + lx, cy + (q[1] - cy) * depth + ly) for q in points]
         pygame.draw.polygon(self.canvas, color, [self.p(q) for q in lit])
+        # highlight: shrunk around the centre and nudged towards the light
+        hx, hy = cx + self.light[0] * inner * 0.45, cy + self.light[1] * inner * 0.45
+        top = [(hx + (q[0] - cx) * 0.42, hy + (q[1] - cy) * 0.42) for q in points]
+        pygame.draw.polygon(self.canvas, mix(color, (255, 255, 255), HIGHLIGHT_MIX),
+                            [self.p(q) for q in top])
 
     def ellipse(self, c: Point, rx: float, ry: float, color: Color, angle: float = 0.0,
                 outline: bool = False) -> None:
@@ -155,6 +218,20 @@ def ellipse_points(c: Point, rx: float, ry: float, angle: float = 0.0,
         x, y = math.cos(t) * rx, math.sin(t) * ry
         points.append((c[0] + x * cos_a - y * sin_a, c[1] + x * sin_a + y * cos_a))
     return points
+
+
+def _inner_radius(points: Sequence[Point], c: Point) -> float:
+    """Distance from ``c`` to the nearest edge of the polygon (its thickness)."""
+    best = math.inf
+    n = len(points)
+    for i in range(n):
+        (ax, ay), (bx, by) = points[i], points[(i + 1) % n]
+        ex, ey = bx - ax, by - ay
+        length2 = ex * ex + ey * ey
+        t = 0.0 if length2 == 0 else max(0.0, min(1.0, ((c[0] - ax) * ex + (c[1] - ay) * ey)
+                                                  / length2))
+        best = min(best, math.hypot(c[0] - ax - ex * t, c[1] - ay - ey * t))
+    return best
 
 
 def mix(a: Color, b: Color, t: float) -> Color:

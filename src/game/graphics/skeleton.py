@@ -38,19 +38,20 @@ class Body:
               arm_factor: float = 1.0) -> Body:
         """Proportions for a fighter ``height`` px tall and ``width`` px wide."""
         w = width * bulk
-        # Anime proportions: bigger head, long legs, slim limbs.
+        # Heroic but realistic proportions: the head is about 1/7 of the
+        # height, broad shoulders, long legs.
         return cls(
-            head_r=height * 0.098,
-            neck=height * 0.03,
-            torso=height * 0.28,
-            thigh=height * 0.255,
-            shin=height * 0.255,
+            head_r=height * 0.072,
+            neck=height * 0.042,
+            torso=height * 0.3,
+            thigh=height * 0.26,
+            shin=height * 0.258,
             upper_arm=height * 0.19 * arm_factor,
-            forearm=height * 0.18 * arm_factor,
-            torso_w=w * 0.6,
-            hip_w=w * 0.46,
-            limb_w=w * 0.21,
-            fore_w=w * 0.16,
+            forearm=height * 0.172 * arm_factor,
+            torso_w=w * 0.7,
+            hip_w=w * 0.5,
+            limb_w=w * 0.22,
+            fore_w=w * 0.17,
         )
 
 

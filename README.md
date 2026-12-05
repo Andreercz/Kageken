@@ -286,17 +286,22 @@ Kageken/
 
 ## Grafik
 
-Die Figuren sind animierte Kämpfer im Anime-Stil, die vollständig im Code
-gezeichnet werden: großer Kopf, große Augen mit Glanzpunkten, stachelige
-Frisuren, schlanke Gliedmaßen, dunkle Kontur und harter Cel-Schatten. Es werden keine Bilddateien benötigt. Alles Grafische liegt in
-`src/game/graphics/`:
+Die Figuren sind animierte Kämpfer mit realistischen Proportionen, die
+vollständig im Code gezeichnet werden. Der Kopf ist etwa ein Siebtel der
+Körpergröße. Arme und Beine folgen Muskelprofilen: Schulter, Bizeps, Unterarm,
+Handgelenk, Oberschenkel, Wade und Knöchel. Dazu kommen geballte Fäuste mit
+Knöcheln und Daumen, Schuhe mit Ferse und Sohle sowie Gesichter mit
+mandelförmigen Augen, Nase, Lippen und Wangenknochen. Schattiert wird in drei
+Tönen (Schatten, Grundfarbe, Glanz) mit dünner Kontur. Es werden keine
+Bilddateien benötigt. Alles Grafische liegt in `src/game/graphics/`:
 
 | Datei | Inhalt |
 |---|---|
 | `skeleton.py` | Skelett (Kopf, Rumpf, Arme, Beine) und Posen als Gelenkwinkel |
 | `looks.py` | Aussehen je Charakter: Farben, Augenfarbe, Frisur/Kopf, Extras (Schal, Hakama, Katana …) |
-| `painter.py` | Grundformen auf der Zeichenfläche: verjüngte Gliedmaßen, Kontur, harter Anime-Schatten |
-| `heads.py` | Anime-Köpfe: Gesicht mit spitzem Kinn, große Augen, eine Frisur je Charakter |
+| `painter.py` | Grundformen auf der Zeichenfläche: Gliedmaßen mit Breitenprofil, Kontur, Schattierung in drei Tönen |
+| `anatomy.py` | Muskel- und Stoffprofile für Arme und Beine, Fäuste, Füße |
+| `heads.py` | Köpfe: eiförmiger Schädel, Kiefer, Augen, Nase, Lippen und eine Frisur je Charakter |
 | `fighter_renderer.py` | Posen je Zustand (Laufen, Springen, Schlag …), Animation, setzt die Figur zusammen |
 | `effects.py` | Spezialeffekte (Blitz, Eis, Felswelle, Mondsichel, Schlange, Feuer, Wind, Schwerthieb, Siegel), Trefferfunken |
 | `arenas.py` | Die zehn Arenen: Farben, Wahrzeichen (Vulkan, Stadt, Burg …), Boden, Wetter |

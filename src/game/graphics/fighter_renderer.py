@@ -20,10 +20,10 @@ import pygame
 
 from src.game import gfx, settings
 from src.game.attacks import AttackType
-from src.game.graphics import effects
+from src.game.graphics import anatomy, effects
 from src.game.graphics.heads import Head
 from src.game.graphics.looks import Color, Look, look_for, shade
-from src.game.graphics.painter import Painter
+from src.game.graphics.painter import Painter, Profile
 from src.game.graphics.skeleton import Body, Joints, Point, Pose, rotate, solve
 
 if TYPE_CHECKING:
@@ -352,18 +352,31 @@ class FighterRenderer:
         hip, knee, foot = (j.hip, j.knee_f, j.foot_f) if front else (j.hip, j.knee_b, j.foot_b)
         pants = shade(look.pants, k)
         if "hakama" in look.extras:   # wide pleated trousers
-            paint.limbs([(hip, knee, b.hip_w * 0.7, b.hip_w * 0.82),
-                         (knee, foot, b.hip_w * 0.82, b.hip_w * 0.98)], pants)
-            paint.line(knee, (foot[0] - facing * b.hip_w * 0.12, foot[1]), 0.9,
-                       shade(pants, 0.62))
-            toe = (foot[0] + facing * b.shin * 0.24, foot[1] + 1)
-            paint.limb((foot[0], foot[1] + 1), toe, b.fore_w * 0.75, b.fore_w * 0.55,
-                       shade(look.shoe, k))
+            hw = b.hip_w
+            wide: Profile = [(0.0, 0.34 * hw, 0.34 * hw), (0.6, 0.34 * hw, 0.34 * hw),
+                             (1.0, 0.36 * hw, 0.36 * hw)]
+            flare: Profile = [(0.0, 0.36 * hw, 0.36 * hw), (0.7, 0.4 * hw, 0.4 * hw),
+                              (1.0, 0.44 * hw, 0.44 * hw)]
+            paint.shaped_limbs([(hip, knee, wide), (knee, foot, flare)], pants)
+            self._draw_foot(knee, foot, facing, k)
+            for off in (-0.18, 0.12):
+                paint.line((knee[0] + facing * hw * off, knee[1]),
+                           (foot[0] + facing * hw * off * 1.6, foot[1] - 1.5), 0.7,
+                           shade(pants, 0.62))
             return
-        paint.limbs([(hip, knee, b.limb_w * 1.12, b.fore_w * 1.0),
-                     (knee, foot, b.fore_w * 1.02, b.fore_w * 0.72)], pants)
-        toe = (foot[0] + facing * b.shin * 0.3, foot[1] - 1)
-        paint.limb(foot, toe, b.fore_w * 0.82, b.fore_w * 0.58, shade(look.shoe, k))
+        back = anatomy.back_is_positive(hip, knee, facing)
+        back_shin = anatomy.back_is_positive(knee, foot, facing)
+        paint.shaped_limbs([(hip, knee, anatomy.thigh(b, back)),
+                            (knee, foot, anatomy.shin(b, back_shin))], pants)
+        self._draw_foot(knee, foot, facing, k)
+        # fabric folds at the knee and the gathered ankle
+        fold = shade(pants, 0.72)
+        kx, ky = knee
+        sx, sy = foot[0] - kx, foot[1] - ky
+        paint.line((kx + sx * 0.08 - facing * 1.2, ky + sy * 0.08),
+                   (kx + sx * 0.22 + facing * 1.4, ky + sy * 0.2), 0.6, fold)
+        paint.line((kx + sx * 0.9 - facing * 1.6, ky + sy * 0.9),
+                   (kx + sx * 0.9 + facing * 1.6, ky + sy * 0.9), 0.8, fold)
 
     def _draw_arm(self, j: Joints, front: bool) -> None:
         look, b, paint = self.look, self.body, self.paint
@@ -372,9 +385,23 @@ class FighterRenderer:
             shoulder, elbow, hand = j.shoulder_f, j.elbow_f, j.hand_f
         else:
             shoulder, elbow, hand = j.shoulder_b, j.elbow_b, j.hand_b
-        upper = look.skin if look.bare_arms or "vest" in look.extras else look.outfit
-        paint.limb(shoulder, elbow, b.limb_w * 0.95, b.fore_w * 0.95, shade(upper, k))
-        paint.limb(elbow, hand, b.fore_w * 0.95, b.fore_w * 0.72, shade(look.glove, k))
+        facing = 1 if j.shoulder_f[0] >= j.shoulder_b[0] else -1
+        bare_upper = look.bare_arms or "vest" in look.extras
+        upper = look.skin if bare_upper else look.outfit
+        bare_fore = look.glove == look.skin
+        paint.shaped_limbs(
+            [(shoulder, elbow, anatomy.upper_arm(
+                b, anatomy.back_is_positive(shoulder, elbow, facing), not bare_upper))],
+            shade(upper, k))
+        paint.shaped_limbs(
+            [(elbow, hand, anatomy.forearm(
+                b, anatomy.back_is_positive(elbow, hand, facing), not bare_fore))],
+            shade(look.glove, k))
+        if bare_upper:   # muscle definition: line between biceps and deltoid
+            ex, ey = elbow[0] - shoulder[0], elbow[1] - shoulder[1]
+            paint.line((shoulder[0] + ex * 0.25, shoulder[1] + ey * 0.25),
+                       (shoulder[0] + ex * 0.42, shoulder[1] + ey * 0.42), 0.5,
+                       shade(upper, 0.66 * k))
         if "wraps" in look.extras:      # bandage stripes on the forearm
             for t in (0.3, 0.55, 0.8):
                 c = (elbow[0] + (hand[0] - elbow[0]) * t, elbow[1] + (hand[1] - elbow[1]) * t)
@@ -393,9 +420,36 @@ class FighterRenderer:
             paint.line(sleeve[1], sleeve[2], 1.4, shade(look.accent, k))
         fist = look.skin if look.bare_arms or "wraps" not in look.extras and \
             look.glove == look.outfit else look.glove
-        paint.circle(hand, b.fore_w * 0.62, shade(fist, k), shaded=True)
+        self._draw_fist(elbow, hand, shade(fist, k), facing)
         if front and "katana" in look.extras and self._blade_drawn:
             self._draw_blade(elbow, hand)
+
+    def _draw_fist(self, elbow: Point, hand: Point, color: Color, facing: int) -> None:
+        """Clenched fist with knuckles and thumb, aligned with the forearm."""
+        size = self.body.fore_w * 0.78
+        outline, knuckles, thumb = anatomy.fist_points(elbow, hand, size, facing)
+        paint = self.paint
+        paint.poly_shaded(outline, color, depth=0.8)
+        crease = shade(color, 0.62)
+        for a, b2 in zip(knuckles, knuckles[1:], strict=False):
+            paint.line(a, b2, 0.45, crease)
+        for kx, ky in knuckles:
+            paint.line((kx, ky), (kx - (knuckles[0][0] - hand[0]) * 0.35,
+                                  ky - (knuckles[0][1] - hand[1]) * 0.35), 0.35, crease)
+        paint.limb(thumb[0], thumb[1], size * 0.3, size * 0.24, color)
+
+    def _draw_foot(self, knee: Point, ankle: Point, facing: int, k: float) -> None:
+        """Shoe / tabi with heel, instep and toes."""
+        look = self.look
+        size = self.body.shin * 0.23
+        outline, sole = anatomy.foot_points(knee, ankle, size, facing)
+        shoe = shade(look.shoe, k)
+        self.paint.poly_shaded(outline, shoe, depth=0.82)
+        self.paint.polygon(sole, shade(shoe, 0.55), outline=False)
+        if look.head_style in ("ninja", "hood", "miko", "topknot"):   # split-toe tabi
+            fx, fy = outline[3]
+            self.paint.line((fx, fy), (fx - facing * size * 0.05, fy + size * 0.22), 0.45,
+                            shade(shoe, 0.6))
 
     def _draw_blade(self, elbow: Point, hand: Point) -> None:
         """Katana held in the front hand (during the special)."""
@@ -422,8 +476,10 @@ class FighterRenderer:
             return hx + dx * length * t + px * side, hy + dy * length * t + py * side
 
         hw, sw = b.hip_w / 2, b.torso_w / 2
-        pts = [at(0.0, hw), at(0.32, hw * 0.86), at(0.72, sw * 1.08), at(1.0, sw * 0.95),
-               at(1.0, -sw * 0.95), at(0.72, -sw * 1.08), at(0.32, -hw * 0.86), at(0.0, -hw)]
+        # hips -> waist -> ribs -> chest -> shoulders -> trapezius (one side each)
+        side = [(0.0, hw), (0.2, hw * 0.88), (0.45, sw * 0.86), (0.7, sw * 1.02),
+                (0.88, sw * 1.04), (0.97, sw * 0.86), (1.0, sw * 0.5)]
+        pts = [at(t, w) for t, w in side] + [at(t, -w) for t, w in reversed(side)]
         anchors = {"waist": at(0.14, 0), "chest": at(0.65, 0), "neck": at(1.0, 0),
                    "dir": (dx, dy), "perp": (px, py), "len": (length, 0.0)}
         return pts, anchors
@@ -439,14 +495,46 @@ class FighterRenderer:
         if not covered:
             self._draw_collar(a, facing)
 
-        # Belt / obi across the waist
+        self._draw_folds(a, facing)
+        # Belt / obi: a flat band around the waist with a knot at the front
         wx, wy = a["waist"]
+        dx, dy = a["dir"]
         belt_w = b.limb_w * (0.75 if "hakama" in look.extras else 0.5)
-        paint.limb((wx + px * hw, wy + py * hw), (wx - px * hw, wy - py * hw),
-                   belt_w, belt_w, look.accent)
+        half = belt_w / 2
+        bw = hw * 1.02
+        band = [(wx + px * bw - dx * half, wy + py * bw - dy * half),
+                (wx + px * bw + dx * half, wy + py * bw + dy * half),
+                (wx - px * bw + dx * half, wy - py * bw + dy * half),
+                (wx - px * bw - dx * half, wy - py * bw - dy * half)]
+        paint.poly_shaded(band, look.accent, depth=0.85)
+        fx, fy = px * facing, py * facing
+        knot = (wx + fx * hw * 0.55, wy + fy * hw * 0.55)
+        for lean in (-0.18, 0.22):
+            tail = (knot[0] - dx * belt_w * 2.2 + fx * belt_w * lean * 3,
+                    knot[1] - dy * belt_w * 2.2 + fy * belt_w * lean * 3)
+            paint.limb(knot, tail, belt_w * 0.55, belt_w * 0.4, shade(look.accent, 0.9))
+        paint.ellipse(knot, belt_w * 0.42, belt_w * 0.5, shade(look.accent, 0.95),
+                      outline=True)
         if "katana" in look.extras and not self._blade_drawn:
             self._draw_sheath(j, facing)
         self._draw_torso_extras(j, a, facing)
+
+    def _draw_folds(self, a: dict[str, Point], facing: int) -> None:
+        """A few soft fabric creases on the jacket (or muscle lines on bare skin)."""
+        look, paint = self.look, self.paint
+        if {"armor", "scales"} & set(look.extras):
+            return
+        dx, dy = a["dir"]
+        px, py = a["perp"][0] * facing, a["perp"][1] * facing
+        length = a["len"][0]
+        sw = self.body.torso_w / 2
+        nx, ny = a["neck"]
+        crease = shade(look.outfit, 0.78)
+        for side, t0, t1 in ((-0.55, 0.85, 0.45), (0.15, 0.6, 0.3)):
+            paint.line((nx - dx * length * (1 - t0) + px * sw * side,
+                        ny - dy * length * (1 - t0) + py * sw * side),
+                       (nx - dx * length * (1 - t1) + px * sw * (side + 0.25),
+                        ny - dy * length * (1 - t1) + py * sw * (side + 0.25)), 0.55, crease)
 
     def _draw_collar(self, a: dict[str, Point], facing: int) -> None:
         """Open gi collar: skin triangle at the front plus lapel lines."""
@@ -458,10 +546,10 @@ class FighterRenderer:
         nx, ny = a["neck"]
         cx, cy = a["chest"]
         deep = 0.45 if "vest" in look.extras else 0.22
-        v_bottom = (nx - dx * length * deep + fx * sw * 0.35,
-                    ny - dy * length * deep + fy * sw * 0.35)
-        collar = [(nx + fx * sw * 0.9, ny + fy * sw * 0.9),
-                  (nx - fx * sw * 0.15, ny - fy * sw * 0.15), v_bottom]
+        v_bottom = (nx - dx * length * deep + fx * sw * 0.55,
+                    ny - dy * length * deep + fy * sw * 0.55)
+        collar = [(nx + fx * sw * 0.46, ny + fy * sw * 0.46),
+                  (nx - fx * sw * 0.12, ny - fy * sw * 0.12), v_bottom]
         paint.polygon(collar, look.skin, outline=False)
         paint.polygon([collar[1], (collar[1][0] - dx * 2, collar[1][1] - dy * 2), v_bottom],
                       shade(look.skin, 0.78), outline=False)
@@ -520,8 +608,8 @@ class FighterRenderer:
         b = self.body
         top = (j.neck[0] + (j.head[0] - j.neck[0]) * 0.55,
                j.neck[1] + (j.head[1] - j.neck[1]) * 0.55)
-        self.paint.limb((j.neck[0], j.neck[1] + 1), top, b.head_r * 0.56, b.head_r * 0.5,
-                        shade(self.look.skin, 0.82), shaded=False)
+        self.paint.limb((j.neck[0], j.neck[1] + 1), top, b.head_r * 0.95, b.head_r * 0.78,
+                        shade(self.look.skin, 0.86), shaded=True)
 
     def _draw_head(self, j: Joints, facing: int, time: float) -> None:
         Head(self.paint, self.look, j.head, self.body.head_r, facing, time).draw()
@@ -574,10 +662,22 @@ class FighterRenderer:
             shoulder = j.shoulder_f if front else j.shoulder_b
             elbow = j.elbow_f if front else j.elbow_b
             color = look.hair if front else shade(look.hair, BACK_SHADE)
-            tip = (shoulder[0] + (elbow[0] - shoulder[0]) * 0.38,
-                   shoulder[1] + (elbow[1] - shoulder[1]) * 0.38)
-            self.paint.limb(shoulder, tip, b.limb_w * 1.45, b.limb_w * 1.2, color)
-            self.paint.circle(shoulder, b.limb_w * 0.18, look.accent, outline=False)
+            # two overlapping armour plates (sode) hanging from the shoulder
+            ux, uy = elbow[0] - shoulder[0], elbow[1] - shoulder[1]
+            n = math.hypot(ux, uy) or 1.0
+            ux, uy = ux / n, uy / n
+            px, py = -uy, ux
+            w = b.limb_w * 0.72
+            sx, sy = shoulder
+
+            def at(along: float, side: float) -> Point:
+                return sx + ux * along + px * side, sy + uy * along + py * side
+
+            for k, (t0, t1) in enumerate(((-0.12, 0.3), (0.12, 0.48))):
+                top, low = b.upper_arm * t0, b.upper_arm * t1
+                plate = [at(top, w * 0.9), at(low, w), at(low, -w), at(top, -w * 0.9)]
+                self.paint.poly_shaded(plate, shade(color, 1.0 - k * 0.08), depth=0.8)
+                self.paint.line(plate[1], plate[2], 0.8, look.accent)
 
     def _draw_beads(self, j: Joints) -> None:
         if "beads" not in self.look.extras:

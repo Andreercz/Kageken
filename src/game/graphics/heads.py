@@ -1,4 +1,4 @@
-"""Anime-style heads: face, big eyes and a hairstyle per character.
+"""Heads: a realistic face (skull, jaw, eyes, nose, lips) and a hairstyle per character.
 
 Heads are drawn in a three-quarter view looking towards ``facing``. Every
 position is given in *head units* (``r`` = head radius) relative to the head
@@ -11,17 +11,20 @@ import math
 from collections.abc import Callable, Sequence
 
 from src.game.graphics.looks import Color, Look, shade
-from src.game.graphics.painter import Painter, Point, mix
+from src.game.graphics.painter import Painter, Point, ellipse_points, mix
 
 EYE_WHITE = (250, 250, 255)
 HIGHLIGHT = (255, 255, 255)
 BLUSH = (255, 120, 140)
 
-# Face silhouette: skull circle + jaw polygon (pointed anime chin).
+# Face silhouette: egg-shaped skull + jaw polygon (defined chin and jaw angle).
 SKULL = (-0.06, -0.1, 1.0)
-JAW = ((-0.62, 0.05), (-0.42, 0.6), (0.3, 1.02), (0.58, 0.86), (0.88, 0.45), (0.97, 0.0))
-# (white width, white height) per eye shape
-EYE_SHAPES = {"round": (0.36, 0.44), "normal": (0.33, 0.34), "sharp": (0.36, 0.22)}
+SKULL_RX, SKULL_RY = 0.93, 1.02
+JAW = ((-0.6, 0.05), (-0.5, 0.58), (-0.05, 0.92), (0.42, 1.02), (0.7, 0.94), (0.86, 0.66),
+       (0.94, 0.38), (0.98, 0.02))
+EYE_Y = 0.04                       # eyes sit halfway between crown and chin
+# (eye width, eye height) per eye shape
+EYE_SHAPES = {"round": (0.27, 0.15), "normal": (0.26, 0.12), "sharp": (0.27, 0.085)}
 
 Spikes = Sequence[tuple[float, float]]       # (angle in degrees, length in r)
 Strand = tuple[Point, Point, Point]           # two hairline points + tip
@@ -55,74 +58,100 @@ class Head:
     # --- face -------------------------------------------------------------------------
     def face(self, skin: Color | None = None, blush: bool = False) -> None:
         skin = skin or self.look.skin
-        sx, sy, sr = SKULL
-        skull, jaw = self.q(sx, sy), self.qs(JAW)
-        self.p.stroke_circle(skull, sr * self.r)
+        sx, sy, _ = SKULL
+        skull = ellipse_points(self.q(sx, sy), SKULL_RX * self.r, SKULL_RY * self.r, steps=28)
+        jaw = self.qs(JAW)
+        self.p.stroke_poly(skull)
         self.p.stroke_poly(jaw)
-        self.p.circle(skull, sr * self.r, skin, outline=False, shaded=True)
+        self.p.poly_shaded(skull, skin, outline=False, depth=0.82)
         self.p.polygon(jaw, skin, outline=False)
-        # shadow at the back of the jaw / under the ear
-        self.p.polygon(self.qs([(-0.62, 0.05), (-0.42, 0.6), (0.06, 0.86), (-0.12, 0.3)]),
-                       shade(skin, 0.8), outline=False)
+        dark = shade(skin, 0.8)
+        # shadow at the back of the jaw / under the ear and below the cheekbone
+        self.p.polygon(self.qs([(-0.6, 0.05), (-0.5, 0.58), (-0.05, 0.92), (0.1, 0.62),
+                                (-0.15, 0.2)]), dark, outline=False)
+        self.p.polygon(self.qs([(0.35, 0.42), (0.62, 0.36), (0.5, 0.72), (0.32, 0.76)]),
+                       mix(skin, dark, 0.55), outline=False)
+        # temple / eye socket shade and the chin highlight
+        self.p.ellipse(self.q(0.58, EYE_Y - 0.02), 0.26 * self.r, 0.13 * self.r,
+                       mix(skin, dark, 0.45))
+        self.p.ellipse(self.q(0.55, 0.9), 0.12 * self.r, 0.05 * self.r, shade(skin, 1.06))
         if blush:
-            self.p.ellipse(self.q(0.6, 0.52), 0.15 * self.r, 0.06 * self.r, mix(skin, BLUSH, 0.4))
+            self.p.ellipse(self.q(0.62, 0.48), 0.13 * self.r, 0.05 * self.r,
+                           mix(skin, BLUSH, 0.16))
 
     def ear(self) -> None:
         skin = self.look.skin
-        self.p.ellipse(self.q(-0.2, 0.24), 0.15 * self.r, 0.22 * self.r, skin, outline=True)
-        self.p.line(self.q(-0.2, 0.16), self.q(-0.22, 0.32), 0.05 * self.r, shade(skin, 0.7))
+        self.p.ellipse(self.q(-0.22, 0.2), 0.13 * self.r, 0.21 * self.r, skin, outline=True)
+        self.p.line(self.q(-0.2, 0.1), self.q(-0.24, 0.3), 0.045 * self.r, shade(skin, 0.68))
 
     def eyes(self, iris: Color, shape: str = "normal", brow: Color | None = None,
              angry: float = 0.0) -> None:
         """Near eye + narrower far eye, lashes and brows."""
         w, h = EYE_SHAPES[shape]
-        for ex, squeeze in ((0.42, 1.0), (0.85, 0.42)):
-            self._eye(ex, 0.2, w * squeeze, h, iris, shape)
+        for ex, squeeze in ((0.5, 1.0), (0.88, 0.45)):
+            self._eye(ex, EYE_Y, w * squeeze, h, iris, shape)
         brow = brow or self.look.hair
-        lift = 0.06 if shape == "round" else 0.0
-        bw = 0.07 * self.r
-        self.p.line(self.q(0.24, 0.0 - h / 2 - 0.1 - lift - angry * 0.06),
-                    self.q(0.6, 0.0 - h / 2 - 0.08 - lift + angry * 0.06), bw, brow)
-        self.p.line(self.q(0.78, 0.0 - h / 2 - 0.07 - lift + angry * 0.04),
-                    self.q(0.92, 0.0 - h / 2 - 0.05 - lift + angry * 0.06), bw * 0.8, brow)
+        top = EYE_Y - h / 2 - 0.1
+        bw = 0.075 * self.r
+        self.p.limb(self.q(0.32, top - angry * 0.03), self.q(0.66, top - 0.03 + angry * 0.05),
+                    bw * 1.2, bw * 0.7, brow, outline=False, shaded=False)
+        self.p.limb(self.q(0.8, top - 0.02 + angry * 0.03), self.q(0.95, top + angry * 0.05),
+                    bw * 0.9, bw * 0.6, brow, outline=False, shaded=False)
 
     def _eye(self, ex: float, ey: float, w: float, h: float, iris: Color, shape: str) -> None:
+        """Almond-shaped eye; the upper lid covers the top of the iris."""
         r, p = self.r, self.p
-        p.ellipse(self.q(ex, ey), w / 2 * r, h / 2 * r, EYE_WHITE)
-        iw, ih = w * 0.66, h * 0.96
-        ix = ex + w * 0.08
-        p.ellipse(self.q(ix, ey + h * 0.02), iw / 2 * r, ih / 2 * r, shade(iris, 0.5))
-        p.ellipse(self.q(ix, ey + h * 0.14), iw / 2 * 0.8 * r, ih / 2 * 0.62 * r, iris)
-        p.ellipse(self.q(ix, ey + h * 0.04), iw * 0.2 * r, ih * 0.22 * r, shade(iris, 0.22))
-        p.circle(self.q(ix - iw * 0.18, ey - h * 0.18), max(w, h) * 0.13 * r, HIGHLIGHT,
-                 outline=False)
-        p.circle(self.q(ix + iw * 0.2, ey + h * 0.26), max(w, h) * 0.06 * r, HIGHLIGHT,
-                 outline=False)
-        # upper lash line, thicker towards the outer corner
-        lash, lw = self.look.outline, 0.075 * r * (1.25 if shape == "round" else 1.0)
-        top = ey - h / 2
-        p.limb(self.q(ex - w / 2 - 0.04, top + h * 0.3), self.q(ex, top - 0.01), lw * 1.3, lw,
-               lash, outline=False, shaded=False)
-        p.limb(self.q(ex, top - 0.01), self.q(ex + w / 2 + 0.02, top + h * 0.22), lw, lw * 0.7,
-               lash, outline=False, shaded=False)
-        if shape == "round":
-            p.line(self.q(ex - w / 2 + 0.03, ey + h / 2), self.q(ex + w / 2 - 0.04, ey + h / 2),
-                   0.03 * r, shade(self.look.skin, 0.55))
+        skin = self.look.skin
+        almond = self.qs([(ex - w / 2, ey + h * 0.05), (ex - w * 0.1, ey - h / 2),
+                          (ex + w * 0.3, ey - h * 0.42), (ex + w / 2, ey - h * 0.05),
+                          (ex + w * 0.2, ey + h * 0.45), (ex - w * 0.2, ey + h * 0.42)])
+        p.polygon(almond, mix(EYE_WHITE, skin, 0.15), outline=False)
+        ir = min(h * 0.62, w * 0.3)
+        ix = ex + w * 0.12
+        p.circle(self.q(ix, ey + h * 0.06), ir * r, shade(iris, 0.75), outline=False)
+        p.circle(self.q(ix, ey + h * 0.1), ir * 0.7 * r, iris, outline=False)
+        p.circle(self.q(ix, ey + h * 0.06), ir * 0.42 * r, (14, 10, 14), outline=False)
+        p.circle(self.q(ix - ir * 0.35, ey - h * 0.08), ir * 0.2 * r, HIGHLIGHT, outline=False)
+        # upper lid (dark lash line + lid crease) and a soft lower lid
+        lid = self.look.outline
+        p.limb(almond[0], almond[1], 0.05 * r, 0.055 * r, lid, outline=False, shaded=False)
+        p.limb(almond[1], almond[2], 0.055 * r, 0.05 * r, lid, outline=False, shaded=False)
+        p.limb(almond[2], almond[3], 0.05 * r, 0.03 * r, lid, outline=False, shaded=False)
+        crease = shade(skin, 0.7)
+        p.line(self.q(ex - w * 0.3, ey - h * 0.85), self.q(ex + w * 0.32, ey - h * 0.78),
+               0.025 * r, crease)
+        p.line(almond[5], almond[4], 0.025 * r, shade(skin, 0.78))
+        if shape == "round":      # a few lashes at the outer corner
+            p.line(almond[3], self.q(ex + w / 2 + 0.05, ey - h * 0.4), 0.03 * r, lid)
 
     def mouth(self, kind: str = "neutral") -> None:
-        dark = shade(self.look.skin, 0.4)
+        skin = self.look.skin
+        dark = shade(skin, 0.45)
+        lip = mix(skin, (170, 70, 80), 0.3)
+        r = self.r
         if kind == "grin":
-            self.p.polygon(self.qs([(0.5, 0.64), (0.82, 0.6), (0.72, 0.76)]), (120, 30, 40))
-            self.p.line(self.q(0.53, 0.645), self.q(0.8, 0.61), 0.05 * self.r, HIGHLIGHT)
-        elif kind == "smile":
-            self.p.line(self.q(0.58, 0.66), self.q(0.68, 0.7), 0.05 * self.r, dark)
-            self.p.line(self.q(0.68, 0.7), self.q(0.78, 0.65), 0.05 * self.r, dark)
-        else:
-            self.p.line(self.q(0.58, 0.68), self.q(0.76, 0.66), 0.05 * self.r, dark)
+            self.p.polygon(self.qs([(0.52, 0.62), (0.88, 0.58), (0.8, 0.72), (0.6, 0.72)]),
+                           (90, 30, 36), outline=False)
+            self.p.polygon(self.qs([(0.55, 0.625), (0.86, 0.59), (0.84, 0.64), (0.57, 0.66)]),
+                           (240, 236, 226), outline=False)
+            self.p.line(self.q(0.62, 0.76), self.q(0.8, 0.75), 0.04 * r, shade(lip, 0.85))
+            return
+        corner = 0.66 if kind == "smile" else 0.62
+        # upper lip line, lower lip shape and the shadow below it
+        self.p.line(self.q(0.6, corner), self.q(0.72, 0.6), 0.04 * r, dark)
+        self.p.line(self.q(0.72, 0.6), self.q(0.88, 0.6), 0.04 * r, dark)
+        self.p.ellipse(self.q(0.76, 0.665), 0.1 * r, 0.035 * r, lip)
+        self.p.line(self.q(0.68, 0.75), self.q(0.84, 0.74), 0.03 * r, shade(skin, 0.82))
 
     def nose(self) -> None:
-        self.p.line(self.q(0.97, 0.32), self.q(0.91, 0.42), 0.045 * self.r,
-                    shade(self.look.skin, 0.62))
+        skin = self.look.skin
+        r = self.r
+        # nose bridge, a tip that sticks out of the face line, the nostril
+        tip = self.qs([(0.9, 0.04), (1.05, 0.36), (1.02, 0.44), (0.88, 0.46)])
+        self.p.stroke_poly(tip)
+        self.p.polygon(tip, skin, outline=False)
+        self.p.line(self.q(0.86, 0.12), self.q(0.95, 0.38), 0.03 * r, shade(skin, 0.78))
+        self.p.line(self.q(0.86, 0.44), self.q(0.93, 0.42), 0.04 * r, shade(skin, 0.55))
 
     # --- hair ---------------------------------------------------------------------------
     def hair(self, color: Color, spikes: Spikes, strands: Sequence[Strand] = (),
@@ -137,7 +166,10 @@ class Head:
             cap.append(self.direction(angle, length))
             if i + 1 == len(tips):
                 cap.append(self.direction((angle + next_angle) / 2, base))
-        bangs = [self.qs(s) for s in strands]
+        # fringe strands stop above the eyes
+        limit = EYE_Y - 0.13
+        bangs = [self.qs([(x, min(y, limit)) if x > 0.2 and i == 2 else (x, y)
+                          for i, (x, y) in enumerate(s)]) for s in strands]
         self.p.stroke_poly(cap)
         for strand in bangs:
             self.p.stroke_poly(strand)
@@ -146,14 +178,15 @@ class Head:
             self.p.polygon(strand, color, outline=False)
             # crease line between strands
             self.p.line(strand[0], strand[2], 0.035 * self.r, shade(color, 0.62))
-        if shine:  # the typical anime "angel ring" highlight
-            light = shade(color, 1.45)
-            for angle in (-30.0, -8.0, 14.0):
-                self.p.line(self.direction(angle, 0.64), self.direction(angle + 5, 0.84),
-                            0.08 * self.r, light)
+        if shine:  # a few lighter strands instead of a solid highlight
+            light = mix(color, (255, 255, 255), 0.18)
+            for angle in (-40.0, -18.0, 4.0):
+                self.p.line(self.direction(angle, 0.55), self.direction(angle + 12, 0.95),
+                            0.03 * self.r, light)
 
     def blunt_bangs(self, color: Color, depth: float = 0.05) -> None:
-        """Straight-cut fringe (hime cut)."""
+        """Straight-cut fringe (hime cut), ending just above the brows."""
+        depth = min(depth, EYE_Y - 0.2)
         pts = self.qs([(-0.05, -0.95), (0.7, -0.75), (1.04, -0.3), (1.02, depth),
                        (0.62, depth), (0.2, depth - 0.05), (0.0, -0.3)])
         self.p.polygon(pts, color)
