@@ -34,10 +34,12 @@ from src.game.ui import (
     GOLD,
     MUTED,
     TEXT,
+    ComboDisplay,
     HealthBar,
     HitSpark,
     draw_banner,
     draw_center_text,
+    draw_combo_list,
     draw_hud_backdrop,
     draw_panel,
     draw_text,
@@ -123,6 +125,7 @@ class WaveFightScene(Scene):
                                        or KeyboardController(self.app.key_bindings()[0]))
         self.controller.reset()
         self.health_bar = HealthBar(self.player, "left")
+        self.combo = ComboDisplay("left")
         self.waves = WaveManager(self.waves_data)
         self.enemies: list[Enemy] = []
         self.projectiles: list[Projectile] = []
@@ -204,6 +207,11 @@ class WaveFightScene(Scene):
             text, left = self.banner
             self.banner = (text, left - dt) if left > dt else None
         self.health_bar.update(dt)
+        victim = max((e.fighter for e in self.enemies), key=lambda f: f.combo_hits,
+                     default=None)
+        if victim is not None:
+            self.combo.update(dt, victim.combo_hits, victim.last_hit_by)
+        self.player.victorious = self.result is not None and self.result.won
         for spark in self.sparks:
             spark.update()
         self.sparks = [s for s in self.sparks if s.alive]
@@ -389,6 +397,7 @@ class WaveFightScene(Scene):
         fonts = self.app.fonts
         draw_hud_backdrop(surface)
         self.health_bar.draw(surface, fonts.medium, fonts.small)
+        self.combo.draw(surface, fonts)
         boss = self.boss
         if boss is not None and boss.spec.rank == "boss":
             self._draw_boss_bar(surface, boss)
@@ -473,8 +482,12 @@ class WaveFightScene(Scene):
         fonts = self.app.fonts
         dim_surface(surface)
         panel = pygame.Rect(0, 0, 340, 250)
-        panel.center = (settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2)
+        panel.center = (settings.SCREEN_WIDTH // 2 - 200, settings.SCREEN_HEIGHT // 2)
+        combos = pygame.Rect(panel.right + 20, 0, 380, 270)
+        combos.centery = panel.centery
+        draw_combo_list(surface, fonts, combos)
         draw_panel(surface, panel, accent=GOLD)
         draw_text(surface, "PAUSE", fonts.large, GOLD, outline=2,
                   midtop=(panel.centerx, panel.top + 8))
-        self.pause_menu.draw(surface, fonts.medium, panel.top + 96, spacing=44)
+        self.pause_menu.draw(surface, fonts.medium, panel.top + 96, spacing=44,
+                             x=panel.centerx)

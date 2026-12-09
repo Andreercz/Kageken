@@ -27,10 +27,12 @@ from src.game.rounds import (
 from src.game.scene import Scene
 from src.game.ui import (
     MUTED,
+    ComboDisplay,
     HealthBar,
     HitSpark,
     draw_banner,
     draw_center_text,
+    draw_combo_list,
     draw_hud_backdrop,
     draw_panel,
     draw_round_wins,
@@ -102,6 +104,7 @@ class FightScene(Scene):
             HealthBar(self.player2, "right"),
         ]
         self.sparks: list[HitSpark] = []
+        self.combos = [ComboDisplay("left"), ComboDisplay("right")]
         self.hitstop = 0
         self.match_end_timer = 0.0
         self.paused = False
@@ -145,6 +148,8 @@ class FightScene(Scene):
             controller.reset()
         for bar in self.health_bars:
             bar.reset()
+        for combo in self.combos:
+            combo.reset()
         self.sparks.clear()
         self.projectiles.clear()
         self.hitstop = 0
@@ -169,6 +174,10 @@ class FightScene(Scene):
 
         for bar in self.health_bars:
             bar.update(dt)
+        # each side shows the combo its fighter lands on the opponent
+        for combo, victim in zip(self.combos, (self.player2, self.player1), strict=True):
+            combo.update(dt, victim.combo_hits, victim.last_hit_by)
+        self._mark_winner()
         for spark in self.sparks:
             spark.update()
         self.sparks = [s for s in self.sparks if s.alive]
@@ -194,6 +203,14 @@ class FightScene(Scene):
                 self._reset_round()
             elif event == RoundEvent.ROUND_END and self.logger is not None:
                 self.logger.end_round()
+
+    def _mark_winner(self) -> None:
+        """The winner of a finished round strikes a victory pose."""
+        r = self.rounds
+        done = r.phase in (RoundPhase.ROUND_END, RoundPhase.MATCH_END)
+        for index, fighter in enumerate((self.player1, self.player2)):
+            fighter.victorious = (done and r.round_winner == index
+                                  and not fighter.is_ko)
 
     def _step_fighters(self, dt: float, allow_input: bool) -> None:
         p1, p2 = self.player1, self.player2
@@ -276,6 +293,8 @@ class FightScene(Scene):
         draw_hud_backdrop(surface)
         for bar in self.health_bars:
             bar.draw(surface, fonts.medium, fonts.small)
+        for combo in self.combos:
+            combo.draw(surface, fonts)
         draw_timer(surface, fonts.timer, self.rounds.time_left)
         draw_round_wins(surface, self.rounds.wins, self.rounds.rounds_to_win)
         draw_text(surface, f"RUNDE {self.rounds.round_number}", fonts.tiny, MUTED,
@@ -320,8 +339,12 @@ class FightScene(Scene):
         fonts = self.app.fonts
         dim_surface(surface)
         panel = pygame.Rect(0, 0, 320, 250)
-        panel.center = (settings.SCREEN_WIDTH // 2, settings.SCREEN_HEIGHT // 2)
+        panel.center = (settings.SCREEN_WIDTH // 2 - 200, settings.SCREEN_HEIGHT // 2)
+        combos = pygame.Rect(panel.right + 20, 0, 380, 270)
+        combos.centery = panel.centery
+        draw_combo_list(surface, fonts, combos)
         draw_panel(surface, panel, accent=ANNOUNCE_COLOR)
         draw_text(surface, "PAUSE", fonts.large, ANNOUNCE_COLOR, outline=2,
                   midtop=(panel.centerx, panel.top + 8))
-        self.pause_menu.draw(surface, fonts.medium, panel.top + 96, spacing=44)
+        self.pause_menu.draw(surface, fonts.medium, panel.top + 96, spacing=44,
+                             x=panel.centerx)

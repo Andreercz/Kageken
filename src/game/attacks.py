@@ -8,6 +8,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
+GETUP_FRAMES = 18   # last frames of a knockdown, in which the fighter stands up again
+
 
 class AttackType(str, Enum):
     """The four attack buttons every fighter has."""
@@ -53,6 +55,10 @@ class AttackData:
         projectile: If set, the attack fires a projectile instead of using a
             melee hitbox.
         description: Short German text for the character select screen.
+        knockdown: A clean hit throws the defender to the floor; while lying
+            and getting up the defender cannot be hit.
+        move: Animation key for attacks with their own pose (combo moves,
+            sweep, flying kick). Empty: the pose of ``kind`` is used.
     """
 
     name: str
@@ -72,6 +78,8 @@ class AttackData:
     rise: float = 0.0
     projectile: ProjectileData | None = None
     description: str = ""
+    knockdown: bool = False
+    move: str = ""
 
     @property
     def total_frames(self) -> int:
@@ -104,8 +112,88 @@ DEFAULT_SPECIAL = AttackData(
     description="Blitzschneller Sprint mit Schlag",
 )
 
+# --- Variants: crouching / jumping kick ----------------------------------------------
+SWEEP = AttackData(
+    name="Feger", kind=AttackType.KICK, damage=8, startup=8, active=4,
+    recovery=20, reach=84, hit_y=0.88, hit_height=24, hitstun=40,
+    blockstun=10, knockback=160, knockdown=True, move="sweep",
+)
+
+AIR_KICK = AttackData(
+    name="Flugtritt", kind=AttackType.KICK, damage=9, startup=4, active=9,
+    recovery=6, reach=58, hit_y=0.72, hit_height=34, hitstun=18,
+    blockstun=10, knockback=240, move="air_kick",
+)
+
+# --- Combo follow-ups (only reachable by chaining) ------------------------------------
+CROSS = AttackData(
+    name="Gerade", kind=AttackType.LIGHT, damage=6, startup=4, active=3,
+    recovery=9, reach=60, hit_y=0.28, hit_height=24, hitstun=16,
+    blockstun=9, knockback=170, lunge=110, move="cross",
+)
+
+UPPERCUT = AttackData(
+    name="Aufwärtshaken", kind=AttackType.HEAVY, damage=10, startup=6, active=4,
+    recovery=20, reach=60, hit_y=0.22, hit_height=44, hitstun=40,
+    blockstun=12, knockback=240, lunge=150, knockdown=True, move="uppercut",
+)
+
+SPIN_KICK = AttackData(
+    name="Drehtritt", kind=AttackType.KICK, damage=11, startup=9, active=5,
+    recovery=20, reach=84, hit_y=0.32, hit_height=30, hitstun=40,
+    blockstun=12, knockback=400, lunge=150, knockdown=True, move="spin_kick",
+)
+
 BASIC_ATTACKS: dict[AttackType, AttackData] = {
     AttackType.LIGHT: LIGHT_PUNCH,
     AttackType.HEAVY: HEAVY_PUNCH,
     AttackType.KICK: KICK,
 }
+
+
+# --- Combos ----------------------------------------------------------------------------
+# If an attack connects (hit or block), pressing the right button during it
+# cancels the rest of the attack into the follow-up: (current attack, button).
+COMBO_ROUTES: dict[tuple[AttackData, AttackType], AttackData] = {
+    (LIGHT_PUNCH, AttackType.LIGHT): CROSS,
+    (LIGHT_PUNCH, AttackType.HEAVY): HEAVY_PUNCH,
+    (LIGHT_PUNCH, AttackType.KICK): KICK,
+    (CROSS, AttackType.LIGHT): UPPERCUT,
+    (CROSS, AttackType.KICK): SPIN_KICK,
+    (CROSS, AttackType.HEAVY): HEAVY_PUNCH,
+    (KICK, AttackType.KICK): SPIN_KICK,
+    (KICK, AttackType.HEAVY): HEAVY_PUNCH,
+}
+
+
+@dataclass(frozen=True)
+class ComboInfo:
+    """A named combo for the help screen and the README."""
+
+    name: str
+    buttons: tuple[AttackType, ...]
+    description: str
+
+
+COMBO_LIST: tuple[ComboInfo, ...] = (
+    ComboInfo("Drei-Schlag", (AttackType.LIGHT,) * 3,
+              "Jab, Gerade, Aufwärtshaken - wirft zu Boden"),
+    ComboInfo("Wirbelsturm", (AttackType.LIGHT, AttackType.LIGHT, AttackType.KICK),
+              "Jab, Gerade, Drehtritt - wirft weit zu Boden"),
+    ComboInfo("Doppeltritt", (AttackType.KICK, AttackType.KICK),
+              "Tritt, Drehtritt - wirft zu Boden"),
+    ComboInfo("Hammer", (AttackType.LIGHT, AttackType.HEAVY),
+              "Jab, dann sofort der schwere Schlag"),
+    ComboInfo("Spezial-Abbruch", (AttackType.LIGHT, AttackType.SPECIAL),
+              "Jeder Treffer kann in den Spezialangriff abgebrochen werden"),
+)
+
+
+def combo_follow_up(current: AttackData, button: AttackType,
+                    special: AttackData) -> AttackData | None:
+    """The attack ``button`` chains into after ``current``, or ``None``."""
+    if current.kind == AttackType.SPECIAL:
+        return None
+    if button == AttackType.SPECIAL:
+        return special
+    return COMBO_ROUTES.get((current, button))

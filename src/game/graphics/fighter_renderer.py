@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 import pygame
 
 from src.game import gfx, settings
-from src.game.attacks import AttackType
+from src.game.attacks import GETUP_FRAMES, AttackType
 from src.game.graphics import anatomy, effects
 from src.game.graphics.heads import Head
 from src.game.graphics.looks import Color, Look, look_for, shade
@@ -51,6 +51,24 @@ TUCK = Pose(lean=24, head=10, f_thigh=125, f_shin=-15, b_thigh=105, b_shin=-30,
             f_upper=70, f_fore=160, b_upper=55, b_fore=150)
 LIMP = Pose(lean=-10, head=-20, f_thigh=8, f_shin=4, b_thigh=-6, b_shin=-4,
             f_upper=-20, f_fore=-10, b_upper=150, b_fore=170)
+# Body hit: doubled over instead of the head snapping back.
+HURT_LOW = Pose(lean=34, head=12, f_thigh=28, f_shin=-10, b_thigh=-22, b_shin=-36,
+                f_upper=15, f_fore=55, b_upper=28, b_fore=80)
+# Knockdown: thrown through the air, lying, kneeling up again.
+FALL = Pose(lean=-28, head=-22, f_thigh=45, f_shin=15, b_thigh=12, b_shin=-25,
+            f_upper=150, f_fore=175, b_upper=115, b_fore=150)
+GETUP = Pose(lean=28, head=6, f_thigh=95, f_shin=-12, b_thigh=40, b_shin=-95,
+             f_upper=25, f_fore=70, b_upper=10, b_fore=60)
+# Victory poses: 0 = fist in the air (default), 1 = bow, 2 = both fists up.
+VICTORY_POSES = (
+    Pose(lean=-4, head=-8, f_thigh=14, f_shin=-2, b_thigh=-14, b_shin=-6,
+         f_upper=172, f_fore=182, b_upper=-12, b_fore=25),            # fist in the air
+    Pose(lean=26, head=24, f_thigh=6, f_shin=0, b_thigh=-6, b_shin=0,
+         f_upper=35, f_fore=150, b_upper=45, b_fore=140),              # bow, fist in palm
+    Pose(lean=-6, head=-10, f_thigh=22, f_shin=-4, b_thigh=-22, b_shin=-6,
+         f_upper=148, f_fore=158, b_upper=212, b_fore=200),            # both fists up (V)
+)
+VICTORY_STYLE = {"Raiko": 1, "Mei": 1, "Kuro": 1, "Ren": 2, "Tetsu": 2, "Sora": 2}
 
 # (windup, strike) per basic attack
 ATTACK_POSES: dict[AttackType, tuple[Pose, Pose]] = {
@@ -67,6 +85,39 @@ ATTACK_POSES: dict[AttackType, tuple[Pose, Pose]] = {
         Pose(lean=-4, f_thigh=85, f_shin=-5, f_upper=50, f_fore=120, b_upper=10, b_fore=90),
         Pose(lean=-20, f_thigh=92, f_shin=92, b_thigh=-4, b_shin=-6,
              f_upper=35, f_fore=100, b_upper=-25, b_fore=30),
+    ),
+}
+
+# (windup, strike) for attacks with their own animation (AttackData.move)
+MOVE_POSES: dict[str, tuple[Pose, Pose]] = {
+    "cross": (
+        Pose(lean=6, f_upper=70, f_fore=150, b_upper=35, b_fore=100),
+        Pose(lean=22, f_thigh=30, f_shin=-4, b_thigh=-34, b_shin=-50,
+             f_upper=40, f_fore=150, b_upper=92, b_fore=90),
+    ),
+    "uppercut": (
+        Pose(lean=22, f_thigh=50, f_shin=-15, b_thigh=-30, b_shin=-75,
+             f_upper=15, f_fore=50, b_upper=40, b_fore=140),
+        Pose(lean=-10, head=-12, f_thigh=20, f_shin=-2, b_thigh=-24, b_shin=-26,
+             f_upper=170, f_fore=178, b_upper=30, b_fore=120),
+    ),
+    "spin_kick": (
+        Pose(lean=-5, f_thigh=100, f_shin=-10, b_thigh=-10, b_shin=-15,
+             f_upper=60, f_fore=140, b_upper=30, b_fore=130),
+        Pose(lean=-35, f_thigh=115, f_shin=118, b_thigh=-4, b_shin=-8,
+             f_upper=60, f_fore=110, b_upper=-40, b_fore=0),
+    ),
+    "sweep": (
+        Pose(lean=35, f_thigh=110, f_shin=-30, b_thigh=60, b_shin=-90,
+             f_upper=40, f_fore=120, b_upper=20, b_fore=110),
+        Pose(lean=40, f_thigh=82, f_shin=88, b_thigh=60, b_shin=-90,
+             f_upper=10, f_fore=25, b_upper=-30, b_fore=20),
+    ),
+    "air_kick": (
+        Pose(lean=10, f_thigh=110, f_shin=0, b_thigh=70, b_shin=-60,
+             f_upper=100, f_fore=160, b_upper=-20, b_fore=40),
+        Pose(lean=-18, f_thigh=60, f_shin=62, b_thigh=50, b_shin=-90,
+             f_upper=130, f_fore=160, b_upper=-60, b_fore=-30),
     ),
 }
 
@@ -223,9 +274,20 @@ class FighterRenderer:
 
         if f.state == FighterState.KO:
             return LIMP
+        if f.knocked_down:
+            if not f.on_ground:
+                return FALL
+            if f.getting_up:
+                return GETUP.lerp(stance, _ease(1 - f.stun_frames / GETUP_FRAMES))
+            return LIMP
         if f.state == FighterState.HITSTUN:
             shake = math.sin(t * 70) * min(1.0, f.stun_frames / 12)
-            return HURT.shifted(hip_dx=shake * 2.5, head=shake * 6)
+            hurt = HURT if f.last_hit_high else HURT_LOW
+            return hurt.shifted(hip_dx=shake * 2.5, head=shake * 6)
+        if f.victorious and f.on_ground and f.attack is None:
+            victory = VICTORY_POSES[VICTORY_STYLE.get(self.stats.name, 0)]
+            return victory.shifted(lean=breathe * 1.5, f_fore=math.sin(t * 5) * 6,
+                                   b_fore=math.sin(t * 5 + 1) * 6)
         inp = f.last_input
         holding_back = (inp.left and f.facing > 0) or (inp.right and f.facing < 0)
         if f.state == FighterState.BLOCKSTUN:
@@ -265,6 +327,14 @@ class FighterRenderer:
         )
 
     @staticmethod
+    def _turned_away(f: Fighter) -> bool:
+        """Spinning kick: the back is turned to the opponent mid wind-up."""
+        if f.attack is None or f.attack.move != "spin_kick":
+            return False
+        phase, p = attack_progress(f)
+        return phase == "startup" and 0.3 < p < 0.8
+
+    @staticmethod
     def _flipping(f: Fighter) -> bool:
         """A fast jump without attack becomes a somersault."""
         from src.game.fighter import FighterState
@@ -291,7 +361,7 @@ class FighterRenderer:
         """Squash & stretch and dust puffs on take-off and landing."""
         if f.on_ground and not self._was_on_ground:
             self._squash = 1.0
-            self._puff(f, 2)
+            self._puff(f, 4 if f.knocked_down else 2)
         elif not f.on_ground and self._was_on_ground and f.vy < 0:
             self._squash = -0.8
             self._puff(f, 1)
@@ -313,6 +383,8 @@ class FighterRenderer:
         assert attack is not None
         if attack.kind == AttackType.SPECIAL:
             windup, strike = SPECIAL_POSES.get(self.look.special_fx, SPECIAL_POSES["afterimage"])
+        elif attack.move in MOVE_POSES:
+            windup, strike = MOVE_POSES[attack.move]
         else:
             windup, strike = ATTACK_POSES[attack.kind]
         phase, p = attack_progress(f)
@@ -323,7 +395,8 @@ class FighterRenderer:
         else:
             pose = strike.lerp(stance, _ease(p))
         # Punches while crouching keep the crouched legs.
-        if f.crouching and attack.kind in (AttackType.LIGHT, AttackType.HEAVY):
+        if f.crouching and attack.kind in (AttackType.LIGHT, AttackType.HEAVY) \
+                and not attack.move:
             pose = replace(pose, **{name: getattr(CROUCH, name) for name in LEG_FIELDS},
                            lean=pose.lean + 18)
         return pose
@@ -702,23 +775,28 @@ class FighterRenderer:
 
         self._update_motion(f)
         pose = self._smoothed_pose(f)
-        joints = solve(pose, self.body, f.facing)
+        facing = -f.facing if self._turned_away(f) else f.facing
+        joints = solve(pose, self.body, facing)
         if self._flipping(f):
             jp = self.stats.jump_power
             progress = max(0.0, min(1.0, (f.vy + jp) / (2 * jp)))
             forward = 1 if f.vx * f.facing > 0 else -1
             pivot = ((joints.hip[0] + joints.neck[0]) / 2, (joints.hip[1] + joints.neck[1]) / 2)
             joints = rotate(joints, pivot, 360 * _ease(progress) * f.facing * forward)
-        elif self._squash and f.state != FighterState.KO:
+        elif self._squash and f.state != FighterState.KO and not f.knocked_down:
             sx, sy = 1 + 0.07 * self._squash, 1 - 0.11 * self._squash
             joints = joints.transformed(lambda p: (p[0] * sx, p[1] * sy))
-        if f.state == FighterState.KO:
+        # K.O. and knockdown: tip over backwards; getting up rotates back upright.
+        if f.state == FighterState.KO or (f.knocked_down and not f.getting_up):
             self.ko_angle = min(90.0, self.ko_angle + 6.0)
+        elif f.knocked_down:
+            self.ko_angle = min(self.ko_angle, 90.0 * _ease(f.stun_frames / GETUP_FRAMES))
+        else:
+            self.ko_angle = 0.0
+        if self.ko_angle > 0:
             joints = rotate(joints, (0.0, 0.0), -self.ko_angle * f.facing)
             lowest = max(p[1] for p in joints.points().values())
             joints = joints.transformed(lambda p: (p[0], p[1] - lowest))
-        else:
-            self.ko_angle = 0.0
 
         if crop:
             margin = self.stats.height * CROP_MARGIN
@@ -737,7 +815,6 @@ class FighterRenderer:
         self.canvas.set_clip(area)
         self.canvas.fill((0, 0, 0, 0))
         time = f.anim_time
-        facing = f.facing
         self.paint.set_facing(facing)
         self._blade_drawn = (f.attack is not None and f.attack.kind == AttackType.SPECIAL
                              and attack_progress(f)[0] != "startup")
@@ -796,12 +873,13 @@ class FighterRenderer:
     def draw_shadow(self, f: Fighter, surface: pygame.Surface) -> None:
         air = max(0.0, settings.GROUND_Y - f.y)
         width = max(24, int(self.stats.width * 1.6 * self.zoom - air * 0.18))
-        if f.is_ko and f.on_ground:
+        lying = (f.is_ko or (f.knocked_down and not f.getting_up)) and f.on_ground
+        if lying:
             width = int(self.stats.height * 1.1)
         shadow = gfx.surface((width, 14), alpha=True)
         gfx.ellipse(shadow, (0, 0, 0, 120), (0, 0, width, 14))
         # A knocked-out fighter lies backwards (away from where it faced).
-        center = f.x - f.facing * self.stats.height * 0.45 if f.is_ko and f.on_ground else f.x
+        center = f.x - f.facing * self.stats.height * 0.45 if lying else f.x
         gfx.blit(surface, shadow, (center - width / 2, settings.GROUND_Y - 6))
 
     def _draw_dust(self, surface: pygame.Surface) -> None:
@@ -846,7 +924,8 @@ class FighterRenderer:
             elif attack.kind in SMEAR_WIDTH:
                 phase, p = attack_progress(f)
                 if phase == "active" or (phase == "recovery" and p < 0.2):
-                    point = joints.foot_f if attack.kind == AttackType.KICK else joints.hand_f
+                    point = (joints.foot_f if attack.kind == AttackType.KICK
+                             else joints.hand_b if attack.move == "cross" else joints.hand_f)
                     width, color = SMEAR_WIDTH[attack.kind], shade(self.look.accent, 1.5)
         if point is not None:
             self.trail.append(point)

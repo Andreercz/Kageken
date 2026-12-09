@@ -17,7 +17,15 @@ import pygame
 
 from src.controllers.base import NO_INPUT, FighterInput
 from src.game import gfx, settings
-from src.game.attacks import BASIC_ATTACKS, AttackData, AttackType
+from src.game.attacks import (
+    AIR_KICK,
+    BASIC_ATTACKS,
+    GETUP_FRAMES,
+    SWEEP,
+    AttackData,
+    AttackType,
+    combo_follow_up,
+)
 from src.game.characters import CharacterStats
 from src.game.projectile import Projectile
 
@@ -28,6 +36,8 @@ CROUCH_HEIGHT_FACTOR = 0.6
 BACKWARD_SPEED_FACTOR = 0.75
 STUN_FRICTION = 0.85          # per-frame multiplier on knockback velocity
 HIT_FLASH_FRAMES = 6
+BUFFER_FRAMES = 12            # a button pressed during an attack is remembered this long
+KNOCKDOWN_LIFT = 420.0        # upward speed when thrown to the floor (px/s)
 
 
 class FighterState(str, Enum):
@@ -77,6 +87,15 @@ class Fighter:
         self.hit_flash = 0
         self.last_input: FighterInput = NO_INPUT
         self.spawned_projectiles: list[Projectile] = []
+        # Combos: buffered button, hits taken in the current combo, knockdown.
+        self.buffered: AttackType | None = None
+        self.buffer_frames = 0
+        self.chain = 0                # follow-ups performed in the current combo
+        self.combo_hits = 0           # clean hits taken in a row (while in hitstun)
+        self.last_hit_by = ""         # name of the attack that hit this fighter last
+        self.last_hit_high = True     # head hit (True) or body/leg hit
+        self.knocked_down = False
+        self.victorious = False       # set by the scene: plays the victory pose
         # Purely visual animation clocks (do not influence game logic).
         self.anim_time = 0.0
         self.walk_distance = 0.0
@@ -101,6 +120,16 @@ class Fighter:
     def can_act(self) -> bool:
         """True if the fighter accepts new commands this frame."""
         return not (self.is_attacking or self.is_stunned or self.is_ko)
+
+    @property
+    def invulnerable(self) -> bool:
+        """Fighters on the floor (knockdown) cannot be hit."""
+        return self.knocked_down
+
+    @property
+    def getting_up(self) -> bool:
+        """True during the last frames of a knockdown (standing up)."""
+        return self.knocked_down and self.on_ground and self.stun_frames <= GETUP_FRAMES
 
     @property
     def special_ready(self) -> bool:
@@ -171,11 +200,19 @@ class Fighter:
     # --------------------------------------------------------------- reaction
     def take_hit(
         self, damage: float, stun: int, knockback_dir: int,
-        knockback: float, blocked: bool,
+        knockback: float, blocked: bool, knockdown: bool = False,
     ) -> None:
-        """Apply damage and stun from an attack."""
+        """Apply damage and stun from an attack.
+
+        Consecutive clean hits while still in hitstun count as a combo
+        (``combo_hits``). A clean ``knockdown`` hit throws the fighter to the
+        floor.
+        """
+        if not blocked:
+            self.combo_hits = self.combo_hits + 1 if self.state == FighterState.HITSTUN else 1
         self.hp = max(0.0, self.hp - damage)
         self.attack = None
+        self.buffered = None
         self.crouching = self.crouching and blocked
         self.hit_flash = HIT_FLASH_FRAMES
         if self.hp <= 0:
@@ -187,6 +224,11 @@ class Fighter:
         self.state = FighterState.BLOCKSTUN if blocked else FighterState.HITSTUN
         self.stun_frames = stun
         self.vx = knockback_dir * knockback * (0.5 if blocked else 1.0)
+        if knockdown and not blocked:
+            self.knocked_down = True
+            self.vx *= 0.6
+            self.vy = -KNOCKDOWN_LIFT
+            self.on_ground = False
 
     # ----------------------------------------------------------------- update
     def update(self, inp: FighterInput, dt: float) -> None:
@@ -210,12 +252,20 @@ class Fighter:
         self._apply_physics(dt)
 
     def _update_stun(self) -> None:
+        if self.knocked_down and not self.on_ground:
+            self.vx *= 0.98             # flying backwards; the floor time starts on landing
+            return
         self.vx *= STUN_FRICTION
         self.stun_frames -= 1
         if self.stun_frames <= 0:
             self.state = FighterState.IDLE if self.on_ground else FighterState.JUMP
+            self.knocked_down = False
+            self.combo_hits = 0
 
     def _update_attack(self) -> None:
+        self._buffer(self.last_input)
+        if self._try_chain():
+            return
         attack = self.attack
         assert attack is not None
         self.attack_frame += 1
@@ -228,7 +278,39 @@ class Fighter:
                 self.vx = 0.0
         if self.attack_frame >= attack.total_frames:
             self.attack = None
+            self.chain = 0
             self.state = FighterState.IDLE if self.on_ground else FighterState.JUMP
+
+    # ----------------------------------------------------------------- combos
+    def _buffer(self, inp: FighterInput) -> None:
+        """Remember an attack button pressed during an attack."""
+        self.buffer_frames -= 1
+        pressed = (AttackType.SPECIAL if inp.special else AttackType.HEAVY if inp.heavy
+                   else AttackType.KICK if inp.kick else AttackType.LIGHT if inp.light
+                   else None)
+        if pressed is not None:
+            self.buffered, self.buffer_frames = pressed, BUFFER_FRAMES
+        elif self.buffer_frames <= 0:
+            self.buffered = None
+
+    def _try_chain(self) -> bool:
+        """Cancel a connected attack into its combo follow-up.
+
+        The follow-up starts once the hitbox has touched (hit or block) and
+        its own active phase is over, so every hit of a combo stays visible.
+        """
+        attack = self.attack
+        if (attack is None or self.buffered is None or not self.attack_has_hit
+                or self.attack_frame < attack.startup + attack.active):
+            return False
+        follow = combo_follow_up(attack, self.buffered, self.stats.special)
+        if follow is None or (follow.kind == AttackType.SPECIAL and not self.special_ready):
+            return False
+        self.buffered = None
+        self.chain += 1
+        self.crouching = False          # follow-ups are performed standing
+        self._start_attack(follow)
+        return True
 
     def _on_attack_active(self, attack: AttackData) -> None:
         """Called once when the attack's active phase begins."""
@@ -281,12 +363,23 @@ class Fighter:
         elif inp.heavy:
             attack = BASIC_ATTACKS[AttackType.HEAVY]
         elif inp.kick:
-            attack = BASIC_ATTACKS[AttackType.KICK]
+            if not self.on_ground:
+                attack = AIR_KICK
+            elif inp.crouch:
+                attack = SWEEP
+            else:
+                attack = BASIC_ATTACKS[AttackType.KICK]
         elif inp.light:
             attack = BASIC_ATTACKS[AttackType.LIGHT]
         if attack is None:
             return False
+        self.chain = 0
+        if attack is SWEEP:
+            self.crouching = True
+        self._start_attack(attack)
+        return True
 
+    def _start_attack(self, attack: AttackData) -> None:
         self.attack = attack
         self.attack_frame = 0
         self.attack_has_hit = False
@@ -295,7 +388,6 @@ class Fighter:
             self.special_cooldown = attack.cooldown
         if self.on_ground:
             self.crouching = self.crouching and attack.kind != AttackType.SPECIAL
-        return True
 
     def _apply_physics(self, dt: float) -> None:
         if not self.on_ground:

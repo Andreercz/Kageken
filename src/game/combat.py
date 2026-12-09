@@ -7,23 +7,35 @@ from dataclasses import dataclass
 import pygame
 
 from src.game.attacks import AttackData
-from src.game.fighter import Fighter
+from src.game.fighter import Fighter, FighterState
 from src.game.projectile import Projectile
 
 BLOCK_DAMAGE_FACTOR = 0.2   # blocked attacks deal 20 % (chip damage)
+COMBO_SCALING = 0.1         # every combo hit after the second deals 10 % less ...
+MIN_COMBO_SCALE = 0.5       # ... but never less than half
 
 
-def calculate_damage(attack: AttackData, damage_mult: float, blocked: bool) -> float:
+def combo_scale(previous_hits: int) -> float:
+    """Damage factor for a hit after ``previous_hits`` hits of the same combo."""
+    return max(MIN_COMBO_SCALE, 1.0 - COMBO_SCALING * max(0, previous_hits - 1))
+
+
+def calculate_damage(attack: AttackData, damage_mult: float, blocked: bool,
+                     combo_hits: int = 0) -> float:
     """Return the damage an attack deals.
 
     Args:
         attack: The attack that connected.
         damage_mult: Attacker's character damage multiplier.
         blocked: Whether the defender blocked.
+        combo_hits: Clean hits the defender already took in this combo
+            (long combos are scaled down, see :func:`combo_scale`).
     """
     damage = attack.damage * damage_mult
     if blocked:
         damage *= BLOCK_DAMAGE_FACTOR
+    else:
+        damage *= combo_scale(combo_hits)
     return round(damage, 2)
 
 
@@ -49,7 +61,9 @@ def _make_event(attacker: Fighter, defender: Fighter, attack: AttackData,
     if not hitbox.colliderect(hurtbox):
         return None
     blocked = defender.can_block_against(source_x)
-    damage = calculate_damage(attack, attacker.stats.damage_mult, blocked)
+    in_combo = defender.state == FighterState.HITSTUN
+    damage = calculate_damage(attack, attacker.stats.damage_mult, blocked,
+                              defender.combo_hits if in_combo else 0)
     if projectile is not None:
         direction = projectile.direction
     else:
@@ -71,7 +85,8 @@ def check_hit(attacker: Fighter, defender: Fighter) -> HitEvent | None:
 
     Every attack can hit at most once.
     """
-    if attacker.attack is None or attacker.attack_has_hit or defender.is_ko:
+    if (attacker.attack is None or attacker.attack_has_hit or defender.is_ko
+            or defender.invulnerable):
         return None
     hitbox = attacker.hitbox()
     if hitbox is None:
@@ -81,7 +96,8 @@ def check_hit(attacker: Fighter, defender: Fighter) -> HitEvent | None:
 
 def check_projectile_hit(projectile: Projectile, defender: Fighter) -> HitEvent | None:
     """Return a :class:`HitEvent` if ``projectile`` touches ``defender``."""
-    if not projectile.alive or defender.is_ko or projectile.owner is defender:
+    if (not projectile.alive or defender.is_ko or defender.invulnerable
+            or projectile.owner is defender):
         return None
     return _make_event(projectile.owner, defender, projectile.attack,
                        projectile.rect, projectile.x, projectile)
@@ -101,7 +117,11 @@ def apply_hit(event: HitEvent) -> None:
         knockback_dir=event.direction,
         knockback=attack.knockback,
         blocked=event.blocked,
+        knockdown=attack.knockdown,
     )
+    if not event.blocked:
+        event.defender.last_hit_by = attack.name
+        event.defender.last_hit_high = attack.hit_y < 0.45
 
 
 def clash_projectiles(projectiles: list[Projectile]) -> None:

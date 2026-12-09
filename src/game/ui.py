@@ -402,6 +402,84 @@ class HitSpark:
                        seed=self.x * 31 + self.y)
 
 
+COMBO_SHOW = 1.4            # seconds the combo counter stays after the last hit
+COMBO_COLOR = (255, 176, 64)
+
+
+class ComboDisplay:
+    """Fighting-game combo counter ("3 TREFFER") for one side of the screen.
+
+    It watches the combo the *opponent* is taking (``Fighter.combo_hits``)
+    and keeps the last count visible for a moment after the combo ends.
+    """
+
+    def __init__(self, side: str) -> None:
+        self.side = side
+        self.reset()
+
+    def reset(self) -> None:
+        self.hits = 0
+        self.finisher = ""
+        self.timer = 0.0
+        self.pop = 0.0
+
+    def update(self, dt: float, hits: int, finisher: str = "") -> None:
+        """Feed the opponent's current combo length (0 when no combo runs)."""
+        if hits >= 2 and hits != self.hits:
+            self.hits, self.timer, self.pop = hits, COMBO_SHOW, 1.0
+            self.finisher = finisher
+        else:
+            self.timer = max(0.0, self.timer - dt)
+            self.pop = max(0.0, self.pop - dt * 6)
+            if self.timer <= 0:
+                self.hits = 0
+        if hits >= 2:
+            self.finisher = finisher
+
+    @property
+    def visible(self) -> bool:
+        return self.timer > 0 and self.hits >= 2
+
+    def draw(self, surface: pygame.Surface, fonts: Fonts) -> None:
+        if not self.visible:
+            return
+        right = self.side == "right"
+        slide = (1 - min(1.0, (COMBO_SHOW - self.timer) * 8)) * 40
+        x = settings.SCREEN_WIDTH - 28 + slide if right else 28 - slide
+        y = 150 - self.pop * 8
+        anchor = "topright" if right else "topleft"
+        rect = draw_text(surface, f"{self.hits}", fonts.large, COMBO_COLOR, outline=3,
+                         **{anchor: (x, y)})
+        label_x = rect.left - 8 if right else rect.right + 8
+        label_anchor = "bottomright" if right else "bottomleft"
+        draw_text(surface, "TREFFER", fonts.medium, TEXT, outline=2,
+                  **{label_anchor: (label_x, rect.bottom - 14)})
+        if self.finisher:
+            draw_text(surface, self.finisher.upper() + "!", fonts.small, GOLD, outline=1.5,
+                      **{anchor: (x, rect.bottom - 6)})
+
+
+BUTTON_NAMES = {"light": "Leicht", "heavy": "Stark", "kick": "Tritt", "special": "Spezial"}
+
+
+def draw_combo_list(surface: pygame.Surface, fonts: Fonts, rect: pygame.Rect) -> None:
+    """Panel with all combos (shown next to the pause menu)."""
+    from src.game.attacks import COMBO_LIST
+
+    draw_panel(surface, rect, accent=COMBO_COLOR)
+    draw_text(surface, "COMBOS", fonts.medium, COMBO_COLOR, outline=1.5,
+              midtop=(rect.centerx, rect.top + 8))
+    y = rect.top + 50
+    for combo in COMBO_LIST:
+        buttons = " · ".join(BUTTON_NAMES[b.value] for b in combo.buttons)
+        draw_text(surface, combo.name, fonts.small, GOLD, topleft=(rect.left + 14, y))
+        draw_text(surface, buttons, fonts.small, TEXT, topright=(rect.right - 14, y))
+        draw_text(surface, combo.description, fonts.tiny, MUTED, topleft=(rect.left + 14, y + 17))
+        y += 40
+    draw_text(surface, "Taste drücken, während der vorige Angriff trifft.", fonts.tiny,
+              MUTED, midbottom=(rect.centerx, rect.bottom - 8))
+
+
 def draw_timer(surface: pygame.Surface, font: gfx.Font, time_left: float) -> None:
     """Round timer in a shield-shaped frame between the health bars."""
     seconds = max(0, math.ceil(time_left))

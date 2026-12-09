@@ -61,6 +61,34 @@ Menü: Pfeiltasten + Enter, ESC = zurück · Im Kampf: ESC = Pause, F1 = Hitboxe
   HP hat. Bei einem Unentschieden bekommen beide einen Punkt.
 - Geblockte Angriffe verursachen nur 20 % Schaden.
 
+## Combos und Spezialbewegungen
+
+Trifft ein Angriff (auch geblockt), kann er durch den nächsten Tastendruck
+abgebrochen und direkt fortgesetzt werden. Die Taste darf schon während des
+Angriffs gedrückt werden; sie wird 12 Frames lang gemerkt.
+
+| Combo | Tasten | Ablauf |
+|---|---|---|
+| Drei-Schlag | Leicht · Leicht · Leicht | Jab, Gerade, Aufwärtshaken – wirft zu Boden |
+| Wirbelsturm | Leicht · Leicht · Tritt | Jab, Gerade, Drehtritt – wirft weit zu Boden |
+| Doppeltritt | Tritt · Tritt | Tritt, Drehtritt – wirft zu Boden |
+| Hammer | Leicht · Stark | Jab, dann sofort der schwere Schlag |
+| Spezial-Abbruch | beliebiger Treffer · Spezial | Abbruch in den Spezialangriff (wenn bereit) |
+
+Weitere Bewegungen: **Ducken + Tritt** ist ein tiefer Feger, der zu Boden
+wirft; **Tritt im Sprung** ist ein Flugtritt.
+
+- Der Combo-Zähler („3 TREFFER“) erscheint auf der Seite des Angreifers.
+- Ab dem dritten Treffer einer Combo sinkt der Schaden um je 10 %, aber nie
+  unter 50 %.
+- Wer zu Boden geht, kann bis zum Ende des Aufstehens nicht getroffen werden.
+- Alle Combos stehen auch im Pausemenü (ESC).
+
+Die Folgeangriffe haben genug Reichweite und einen Schritt nach vorn. So
+treffen sie trotz Rückstoß bei jeder Paarung, auch aus maximaler Jab-Distanz;
+das prüft `tests/test_combos.py`. Die Regel-KI nutzt die Combos von selbst,
+weil sie nach einem Treffer weiter angreift.
+
 ## Story-Modus
 
 **Story** ist der erste Punkt im Hauptmenü. In der Levelauswahl sind 30 Level
@@ -337,6 +365,13 @@ Figuren in Hauptmenü, Charakterwahl und Siegerbildschirm kommen aus
 - Schnelle Sprünge werden zum Salto (vorwärts oder rückwärts).
 - Stauchen bei der Landung, Strecken beim Absprung, Staubwolken.
 - Wischspuren bei Schlägen und Tritten, Zittern bei Treffern.
+- Eigene Animationen für Gerade, Aufwärtshaken, Drehtritt (mit kurz
+  abgewandtem Rücken), Feger und Flugtritt.
+- Trefferreaktionen: Kopftreffer werfen den Kopf zurück, Körper- und
+  Beintreffer krümmen den Kämpfer nach vorn.
+- Niederschlag: durch die Luft fallen, liegen, Staubwolke, wieder aufstehen.
+- Siegerposen am Rundenende: Faust in die Luft, Verbeugung oder beide Fäuste
+  im V.
 
 Die Spiellogik (`Fighter.update()`, Hitboxen über `rect` und `hitbox()`) ist
 von der Grafik vollständig getrennt. Die Grafik liest nur den Zustand des
